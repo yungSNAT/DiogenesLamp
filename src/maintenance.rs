@@ -532,13 +532,23 @@ fn layout_hash(hash: &str) -> Option<u64> {
 /// `FIND_PHOTO_DISTANCE` bits of the image's, nearest first, then by ID, at
 /// most `limit` of them. Suggestions only: nothing is merged or written.
 pub fn find_photo(root: &Path, image: &Path, limit: usize) -> Result<Map> {
-    let unusable = |reason: String| {
-        Error::Value(format!(
-            "cannot fingerprint {}: {reason}",
-            pyerr::path_str(image)
-        ))
-    };
-    let hash = crate::covers::image_hash(image).map_err(unusable)?;
+    let hash = crate::covers::image_hash(image);
+    nearest_covers(root, hash, &pyerr::path_str(image), limit)
+}
+
+/// `find_photo` for an image sent to `lamp serve`, never written to disk.
+pub fn find_photo_bytes(root: &Path, image: Vec<u8>, limit: usize) -> Result<Map> {
+    nearest_covers(root, crate::covers::bytes_hash(image), "the image", limit)
+}
+
+fn nearest_covers(
+    root: &Path,
+    hash: std::result::Result<String, String>,
+    name: &str,
+    limit: usize,
+) -> Result<Map> {
+    let unusable = |reason: String| Error::Value(format!("cannot fingerprint {name}: {reason}"));
+    let hash = hash.map_err(unusable)?;
     let Some(bits) = layout_hash(&hash) else {
         return Err(unusable("it is a blank or single-colour picture".into()));
     };

@@ -682,6 +682,36 @@ workEl("import-sheet").addEventListener("change", async event => {
   finally { /** @type {HTMLInputElement | HTMLSelectElement} */ (event.target).value = ""; }
 });
 
+// lamp serve fingerprints a chosen photo as lamp find-photo does and returns
+// the albums whose covers are near it. Tag them, as a spreadsheet's are, so
+// the Tag filter shows them. The photo goes only to this page's own server.
+workEl("find-photo").addEventListener("change", async event => {
+  const file = /** @type {FileList} */ (/** @type {HTMLInputElement} */ (event.target).files)[0];
+  if (!file) return;
+  try {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPEG, PNG or WebP photo.");
+    if (file.size > 8 * 1024 * 1024) throw new Error("The photo exceeds 8 MiB.");
+    const response = await fetch("/find-photo", {method: "POST", headers: {"Content-Type": file.type}, body: file})
+      .catch(() => { throw new Error("Photo search needs the viewer opened by lamp serve."); });
+    if (!response.ok) throw new Error(`Photo search failed: ${response.statusText || response.status}.`);
+    const ids = new Set((await response.json()).matches.map(/** @param {{id: string}} m */ m => m.id));
+    const tag = "photo:" + file.name.replace(/\.[^.]*$/, "").slice(0, 44);
+    const matched = state.albums.filter(album => ids.has(album.id));
+    let full = 0;
+    for (const album of matched) {
+      const tags = userStore.get("tags", album.id) || [];
+      if (tags.includes(tag)) continue;
+      if (tags.length >= 20) { full++; continue; }
+      if (!userStore.set("tags", album.id, [...tags, tag])) throw new Error("Storage write failed.");
+    }
+    refreshSavedState(false);
+    actionStatus(matched.length ? `${matched.length} loaded albums have a cover like the photo, tagged ${tag}` +
+      (full ? `; ${full} already carry 20 tags.` : ".") : "No loaded album has a cover like the photo.");
+    if (matched.length) useFilters({...state.view.filters, tag});
+  } catch (error) { savedDataError(/** @type {Error} */ (error).message); }
+  finally { /** @type {HTMLInputElement} */ (event.target).value = ""; }
+});
+
 
 // Local haul shortlist dialog and keyboard shortcut reference.
 const shortlistDialog = workEl("shortlist-dialog");

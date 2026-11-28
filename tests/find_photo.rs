@@ -4,11 +4,14 @@
 //! `lamp find-photo`: albums whose cover fingerprint is near an image's.
 mod common;
 
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 
 use common::{json, lamp, write};
 use lamp::covers::{cover_facts, image_hash};
 use lamp::pyjson::Value;
+use lamp::serve::{FIND_PHOTO, Viewer, make_server};
 use lamp::storage::atomic_write_json;
 
 /// A patterned PNG whose fingerprint is neither uniform nor near it.
@@ -259,4 +262,160 @@ fn malformed_index_or_shard_json_is_an_error_not_a_partial_search() {
             "{broken}: {stderr}"
         );
     }
+}
+
+/// `lamp serve` over `data` for the rest of the test run; its port.
+fn serve(data: &Path) -> u16 {
+    let server = make_server(Viewer::Embedded, data, 0).unwrap();
+    let port = server.port();
+    std::thread::spawn(move || server.serve_forever());
+    port
+}
+
+/// POSTs `body` to the photo search with the headers the viewer sends, each
+/// of `changed` replacing its namesake (an empty value drops it), and returns
+/// the status line and the body of the reply.
+fn post(port: u16, changed: &[(&str, &str)], body: &[u8]) -> (String, Vec<u8>) {
+    let (host, origin) = (
+        format!("127.0.0.1:{port}"),
+        format!("http://127.0.0.1:{port}"),
+    );
+    let length = body.len().to_string();
+    let mut headers = vec![
+        ("Host", host.as_str()),
+        ("Origin", origin.as_str()),
+        ("Content-Type", "image/png"),
+        ("Content-Length", length.as_str()),
+    ];
+    for &(name, value) in changed {
+        headers.retain(|&(n, _)| n != name);
+        if !value.is_empty() {
+            headers.push((name, value));
+        }
+    }
+    let mut raw = format!("POST {FIND_PHOTO} HTTP/1.0\r\n").into_bytes();
+    for (name, value) in headers {
+        raw.extend(format!("{name}: {value}\r\n").bytes());
+    }
+    raw.extend(b"\r\n");
+    raw.extend(body);
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(&raw).unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    let mut reply = Vec::new();
+    stream.read_to_end(&mut reply).unwrap();
+    let split = reply
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(reply.len(), |at| at + 4);
+    let head = String::from_utf8_lossy(&reply[..split]);
+    let status = head.lines().next().unwrap_or("").to_string();
+    (status, reply[split..].to_vec())
+}
+
+#[test]
+fn a_photo_sent_from_the_viewer_lists_the_albums_find_photo_lists() {
+    let dir = common::tmp();
+    let path = photo(dir.path());
+    let hash = u64::from_str_radix(&image_hash(&path).unwrap(), 16).unwrap();
+    let data = dir.path().join("data");
+    catalogue(&data, hash);
+    let port = serve(&data);
+    let origin = format!("http://localhost:{port}");
+    let host = format!("localhost:{port}");
+    let (status, body) = post(
+        port,
+        &[
+            ("Origin", &origin),
+            ("Host", &host),
+            ("Content-Type", "IMAGE/PNG; name=photo"),
+        ],
+        &std::fs::read(&path).unwrap(),
+    );
+    assert_eq!(status, "HTTP/1.0 200 OK");
+    let report = json(std::str::from_utf8(&body).unwrap());
+    let (_, stdout, _) = find(dir.path(), &[path.to_str().unwrap(), "--limit", "20"]);
+    assert_eq!(ids(&report), ids(&json(&stdout)));
+    assert_eq!(ids(&report)[0], ("11".to_string(), 0));
+}
+
+#[test]
+fn the_photo_search_answers_only_the_viewers_own_page_and_reads_nothing_else() {
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    catalogue(&data, 1);
+    let port = serve(&data);
+    let https = format!("https://127.0.0.1:{port}");
+    let other_port = format!("http://127.0.0.1:{}", port.wrapping_add(1));
+    let rebound = format!("http://attacker.example:{port}");
+    let too_large = (lamp::http::MAX_IMAGE_BYTES + 1).to_string();
+    for (changed, expected) in [
+        (vec![("Origin", "http://attacker.example")], "403"),
+        (vec![("Origin", rebound.as_str())], "403"),
+        (vec![("Origin", "")], "403"),
+        (vec![("Origin", "null")], "403"),
+        (vec![("Origin", https.as_str())], "403"),
+        (vec![("Origin", other_port.as_str())], "403"),
+        (vec![("Origin", "http://127.0.0.1")], "403"),
+        (vec![("Host", "")], "403"),
+        (vec![("Content-Type", "")], "415"),
+        (vec![("Content-Type", "image/gif")], "415"),
+        (vec![("Content-Type", "text/plain")], "415"),
+        (
+            vec![("Content-Type", "multipart/form-data; boundary=x")],
+            "415",
+        ),
+        (vec![("Content-Length", "")], "411"),
+        (vec![("Content-Length", "-1")], "411"),
+        (vec![("Content-Length", too_large.as_str())], "413"),
+    ] {
+        let (status, _) = post(port, &changed, b"");
+        assert!(
+            status.starts_with(&format!("HTTP/1.0 {expected} ")),
+            "{changed:?}: {status}"
+        );
+    }
+}
+
+#[test]
+fn an_image_the_photo_search_cannot_fingerprint_is_refused_with_the_reason() {
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    catalogue(&data, 1);
+    let port = serve(&data);
+    let wide = common::png(8193, 1, [40, 90, 200]);
+    for (body, reason) in [
+        (&b"not an image"[..], "cannot identify image file"),
+        (&b"GIF89a\x01\x00\x01\x00\x00\x00\x00;"[..], "a GIF image"),
+        (&wide[..], "over 20 megapixels or 8192 pixels on an edge"),
+        (
+            &common::png(64, 64, [40, 90, 200])[..],
+            "it is a blank or single-colour picture",
+        ),
+    ] {
+        let (status, _) = post(port, &[], body);
+        assert!(
+            status.starts_with(&format!(
+                "HTTP/1.0 400 cannot fingerprint the image: {reason}"
+            )),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn a_photo_shorter_than_its_length_closes_without_a_reply() {
+    let dir = common::tmp();
+    let port = serve(dir.path());
+    let (status, body) = post(port, &[("Content-Length", "100")], b"short");
+    assert_eq!((status.as_str(), body.len()), ("", 0));
+}
+
+#[test]
+fn a_photo_search_without_a_catalogue_is_a_server_error() {
+    let dir = common::tmp();
+    let path = photo(dir.path());
+    let port = serve(&dir.path().join("data"));
+    let (status, _) = post(port, &[], &std::fs::read(&path).unwrap());
+    assert!(status.starts_with("HTTP/1.0 500 "), "{status}");
 }

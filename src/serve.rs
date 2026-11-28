@@ -46,7 +46,7 @@ const ERROR_TEMPLATE: &str = "<!DOCTYPE HTML>
 ";
 
 /// `http.server`'s phrases for the codes this server sends.
-const STATUS_TEXT: [(u16, &str, &str); 8] = [
+const STATUS_TEXT: [(u16, &str, &str); 12] = [
     (200, "OK", "Request fulfilled, document follows"),
     (
         301,
@@ -69,17 +69,32 @@ const STATUS_TEXT: [(u16, &str, &str); 8] = [
         "Request forbidden -- authorization will not help",
     ),
     (404, "Not Found", "Nothing matches the given URI"),
+    (411, "Length Required", "Client must specify Content-Length"),
+    (413, "Content Too Large", "Content is too large"),
+    (
+        415,
+        "Unsupported Media Type",
+        "Server does not support this media type",
+    ),
     (
         431,
         "Request Header Fields Too Large",
         "The server refused this request because the request header fields are too large",
     ),
+    (500, "Internal Server Error", "Server got itself in trouble"),
     (
         501,
         "Not Implemented",
         "Server does not support this operation",
     ),
 ];
+
+/// The viewer's photo search: `lamp find-photo` over an image it sends.
+pub const FIND_PHOTO: &str = "/find-photo";
+/// What `lamp find-photo` reads, and so all the photo search accepts.
+const PHOTO_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
+/// `lamp find-photo --limit`'s ceiling.
+const PHOTO_MATCHES: usize = 20;
 
 const SOCKET_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -498,6 +513,56 @@ impl Handler<'_> {
         }
     }
 
+    /// `POST /find-photo`. Any page open in the browser can reach this
+    /// server, so only the viewer's own origin may ask, and every header is
+    /// checked before a byte of the image is read. The image, bounded by the
+    /// request deadline and `MAX_IMAGE_BYTES`, stays in memory.
+    fn find_photo(&mut self, body: &mut impl Read, port: u16) {
+        let origin = self
+            .header("Origin")
+            .and_then(|o| o.strip_prefix("http://"));
+        let own_page = self.header("Host").is_some()
+            && origin
+                .is_some_and(|o| o.ends_with(&format!(":{port}")) && valid_host_header(o, port));
+        let media = self
+            .header("Content-Type")
+            .and_then(|t| t.split(';').next());
+        let image_type =
+            media.is_some_and(|t| PHOTO_TYPES.contains(&t.trim().to_ascii_lowercase().as_str()));
+        let length = self
+            .header("Content-Length")
+            .and_then(|n| n.parse::<u64>().ok());
+        let length = match length {
+            _ if !own_page => return self.send_error(403, None, None),
+            _ if !image_type => return self.send_error(415, None, None),
+            None => return self.send_error(411, None, None),
+            Some(n) if n > crate::http::MAX_IMAGE_BYTES => return self.send_error(413, None, None),
+            Some(n) => n,
+        };
+        let mut image = Vec::new();
+        if body.take(length).read_to_end(&mut image).is_err() || image.len() as u64 != length {
+            return;
+        }
+        match crate::maintenance::find_photo_bytes(self.data_dir, image, PHOTO_MATCHES) {
+            Ok(report) => {
+                let json = crate::pyjson::dumps(&report.into(), crate::pyjson::Style::Compact);
+                self.send_response(200, None);
+                self.send_header("Content-Type", "application/json");
+                self.send_header("Content-Length", &json.len().to_string());
+                self.end_headers();
+                self.write_body(json.as_bytes());
+            }
+            Err(e) => {
+                let code = if matches!(e, crate::errors::Error::Value(_)) {
+                    400
+                } else {
+                    500
+                };
+                self.send_error(code, Some(&e.to_string().replace(['\r', '\n'], " ")), None);
+            }
+        }
+    }
+
     /// DiogenesLamp's override: shards are served with a content ETag.
     fn send_head(&mut self) {
         self.shard_etag = None;
@@ -798,6 +863,7 @@ fn handle(stream: &TcpStream, viewer: &Viewer, data_dir: &Path, port: u16) {
     }
     match handler.command.as_str() {
         "GET" | "HEAD" => handler.send_head(),
+        "POST" if handler.path == FIND_PHOTO => handler.find_photo(&mut reader, port),
         other => {
             let message = format!("Unsupported method ({})", pystr::repr(other));
             handler.send_error(501, Some(&message), None);
