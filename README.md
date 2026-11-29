@@ -454,8 +454,10 @@ To start from a picture instead, such as a screenshot of a listing:
 It prints a JSON report of the indexed albums whose cover fingerprint is
 within the same 8 bits, nearest first, up to `--limit N` of them (8 by default,
 at most 20). In the viewer `lamp serve` opens, **Find albums by photo** (under
-**More filters and saved work**) runs the same search and tags the matches
-`photo:<file name>`; the photo goes only to that local server and is not saved. It
+**More filters and saved work**) runs the same search with a limit of 20 and tags
+the matches `photo:<file name>`; the photo goes only to that local server and is
+not saved. `lamp serve` listens on 127.0.0.1 only, and `POST /find-photo` is its
+one route that reads a request body; it answers only the viewer's own page. It
 finds the same picture, resized, recompressed or slightly brightened; crops,
 other angles and heavy edits are missed. The image is read under the cover
 limits (JPEG, PNG or WebP, at most 8 MiB and 20 megapixels), and nothing is
