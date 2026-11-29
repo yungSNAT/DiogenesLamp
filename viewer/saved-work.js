@@ -687,10 +687,14 @@ workEl("import-sheet").addEventListener("change", async event => {
 // the Tag filter shows them. The photo goes only to this page's own server.
 // Only the latest photo's reply is applied.
 let photoSearches = 0;
+let photoError = "";
 workEl("find-photo").addEventListener("change", async event => {
   const file = /** @type {FileList} */ (/** @type {HTMLInputElement} */ (event.target).files)[0];
   if (!file) return;
   const search = ++photoSearches;
+  // A new search hides the last search's error, never another action's.
+  const note = workEl("persistence-note");
+  if (note.textContent === photoError) note.hidden = true;
   const notServed = "Photo search needs the viewer opened by lamp serve.";
   try {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPEG, PNG or WebP photo.");
@@ -718,8 +722,14 @@ workEl("find-photo").addEventListener("change", async event => {
     actionStatus(matched.length ? `${found} a cover like the photo; ${tagged} tagged ${tag}` +
       (full ? `, ${full} not: they already carry 20 tags.` : ".") : "No loaded album has a cover like the photo.");
     if (tagged) useFilters({...state.view.filters, tag});
-  } catch (error) { if (search === photoSearches) savedDataError(/** @type {Error} */ (error).message); }
-  finally { /** @type {HTMLInputElement} */ (event.target).value = ""; }
+  } catch (error) {
+    if (search === photoSearches) {
+      photoError = /** @type {Error} */ (error).message;
+      savedDataError(photoError);
+      actionStatus("");
+    }
+  }
+  finally { if (search === photoSearches) /** @type {HTMLInputElement} */ (event.target).value = ""; }
 });
 
 
