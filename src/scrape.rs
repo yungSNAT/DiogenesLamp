@@ -795,6 +795,7 @@ pub struct Pool {
 }
 
 /// Scrape every seller, then rewrite the index from the shards on disk.
+#[allow(clippy::too_many_arguments)]
 pub fn scrape_all(
     sources: &Sources,
     data_dir: &Path,
