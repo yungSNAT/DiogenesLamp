@@ -682,6 +682,46 @@ workEl("import-sheet").addEventListener("change", async event => {
   finally { /** @type {HTMLInputElement | HTMLSelectElement} */ (event.target).value = ""; }
 });
 
+// lamp serve fingerprints a chosen photo as lamp find-photo does and returns
+// the albums whose covers are near it. Tag them, as a spreadsheet's are, so
+// the Tag filter shows them. The photo goes only to this page's own server.
+// Only the latest photo's reply is applied.
+let photoSearches = 0;
+workEl("find-photo").addEventListener("change", async event => {
+  const file = /** @type {FileList} */ (/** @type {HTMLInputElement} */ (event.target).files)[0];
+  if (!file) return;
+  const search = ++photoSearches;
+  const notServed = "Photo search needs the viewer opened by lamp serve.";
+  try {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPEG, PNG or WebP photo.");
+    if (file.size > 8 * 1024 * 1024) throw new Error("The photo exceeds 8 MiB.");
+    actionStatus("Searching for covers like the photo.");
+    const response = await fetch("/find-photo", {method: "POST", headers: {"Content-Type": file.type}, body: file})
+      .catch(() => { throw new Error(notServed); });
+    if (!response.ok) throw new Error(`Photo search failed: ${response.statusText || response.status}.`);
+    const report = await response.json().catch(() => null);
+    if (search !== photoSearches) return;
+    if (!Array.isArray(report?.matches)) throw new Error(notServed);
+    const ids = new Set(report.matches.map(/** @param {{id: string}} m */ m => m.id));
+    const tag = "photo:" + file.name.replace(/\.[^.]*$/, "").slice(0, 44);
+    const matched = state.albums.filter(album => ids.has(album.id));
+    let full = 0;
+    for (const album of matched) {
+      const tags = userStore.get("tags", album.id) || [];
+      if (tags.includes(tag)) continue;
+      if (tags.length >= 20) { full++; continue; }
+      if (!userStore.set("tags", album.id, [...tags, tag])) throw new Error("Storage write failed.");
+    }
+    refreshSavedState(false);
+    const tagged = matched.length - full;
+    const found = matched.length === 1 ? "1 loaded album has" : `${matched.length} loaded albums have`;
+    actionStatus(matched.length ? `${found} a cover like the photo; ${tagged} tagged ${tag}` +
+      (full ? `, ${full} not: they already carry 20 tags.` : ".") : "No loaded album has a cover like the photo.");
+    if (tagged) useFilters({...state.view.filters, tag});
+  } catch (error) { if (search === photoSearches) savedDataError(/** @type {Error} */ (error).message); }
+  finally { /** @type {HTMLInputElement} */ (event.target).value = ""; }
+});
+
 
 // Local haul shortlist dialog and keyboard shortcut reference.
 const shortlistDialog = workEl("shortlist-dialog");

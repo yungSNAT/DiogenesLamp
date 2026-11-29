@@ -82,7 +82,7 @@ export interface ViewerElements {
   'shops-panel': HTMLElement; 'shops-toggle': HTMLButtonElement; 'theme-toggle': HTMLButtonElement;
   'theme-icon': SVGUseElement; 'persistence-note': HTMLElement; 'price-error': HTMLElement;
   'album-preview': HTMLDialogElement; 'action-status': HTMLElement; 'saved-search': HTMLSelectElement;
-  'import-backup': HTMLInputElement; 'import-sheet': HTMLInputElement; 'export-csv': HTMLButtonElement;
+  'import-backup': HTMLInputElement; 'import-sheet': HTMLInputElement; 'find-photo': HTMLInputElement; 'export-csv': HTMLButtonElement;
   'save-search': HTMLButtonElement; 'search-name': HTMLInputElement; 'remove-search': HTMLButtonElement;
   'mark-reviewed': HTMLButtonElement; 'preview-favourite': HTMLButtonElement;
   'preview-price': HTMLElement; 'preview-description': HTMLElement; 'preview-links': HTMLDivElement;

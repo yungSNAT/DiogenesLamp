@@ -52,15 +52,19 @@ fn orientation_number(orientation: Orientation) -> u8 {
 /// `Image.open(path)`: identify the format and read the header.
 pub fn open(path: &Path) -> Result<Opened> {
     let data = pyerr::read_bytes(path).map_err(|f| Error::Os(f.message))?;
-    let unidentified = || {
+    identify(data).ok_or_else(|| {
         Error::Os(format!(
             "cannot identify image file {}",
             crate::pystr::repr(&pyerr::path_str(path))
         ))
-    };
-    let format = image::guess_format(&data).map_err(|_| unidentified())?;
+    })
+}
+
+/// `open` for an image already in memory; `None` when it is unidentified.
+fn identify(data: Vec<u8>) -> Option<Opened> {
+    let format = image::guess_format(&data).ok()?;
     if format_name(format).is_empty() {
-        return Ok(Opened {
+        return Some(Opened {
             format,
             width: 0,
             height: 0,
@@ -70,12 +74,12 @@ pub fn open(path: &Path) -> Result<Opened> {
     }
     let (width, height, orientation) = {
         let reader = ImageReader::with_format(Cursor::new(&data), format);
-        let mut decoder = reader.into_decoder().map_err(|_| unidentified())?;
+        let mut decoder = reader.into_decoder().ok()?;
         let (width, height) = decoder.dimensions();
         let orientation = decoder.orientation().map(orientation_number).unwrap_or(1);
         (width, height, orientation)
     };
-    Ok(Opened {
+    Some(Opened {
         format,
         width,
         height,
@@ -345,10 +349,19 @@ pub fn image_hash(path: &Path) -> std::result::Result<String, String> {
     if !meta.is_file() {
         return Err("not a file".into());
     }
-    if meta.len() > 8 * 1024 * 1024 {
+    if meta.len() > crate::http::MAX_IMAGE_BYTES {
         return Err("larger than 8 MiB".into());
     }
-    let opened = open(path).map_err(|e| e.to_string())?;
+    fingerprint(&open(path).map_err(|e| e.to_string())?)
+}
+
+/// `image_hash` for an image held in memory, such as one sent to `lamp
+/// serve`; the caller keeps it within `MAX_IMAGE_BYTES`.
+pub fn bytes_hash(data: Vec<u8>) -> std::result::Result<String, String> {
+    fingerprint(&identify(data).ok_or("cannot identify image file")?)
+}
+
+fn fingerprint(opened: &Opened) -> std::result::Result<String, String> {
     if !opened.supported() {
         let name = opened.format.extensions_str().first().copied();
         return Err(format!(
@@ -360,7 +373,7 @@ pub fn image_hash(path: &Path) -> std::result::Result<String, String> {
         return Err("over 20 megapixels or 8192 pixels on an edge".into());
     }
     let image = opened.decode()?;
-    Ok(difference_hash(&opened, &image))
+    Ok(difference_hash(opened, &image))
 }
 
 /// `Image.thumbnail` target size: fit within the box, keep the aspect ratio.
