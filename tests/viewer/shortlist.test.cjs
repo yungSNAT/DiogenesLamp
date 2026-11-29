@@ -806,13 +806,14 @@ test("a photo is sent to lamp serve, its matches are tagged and shown, and a ref
   assert.deepEqual(context.userStore.get("tags", "12"), ["photo:shoe.v2"]);
   assert.ok(!context.userStore.get("tags", "11"));
   assert.equal(el("tag-filter").value, "photo:shoe.v2");
-  assert.equal(el("action-status").textContent, "1 loaded albums have a cover like the photo, tagged photo:shoe.v2.");
+  assert.equal(el("action-status").textContent, "1 loaded albums have a cover like the photo; 1 tagged photo:shoe.v2.");
   assert.equal(input.value, "");
 
   for (let i = 0; i < 20; i++) context.userStore.set("tags", "11", [...(context.userStore.get("tags", "11") || []), `t${i}`]);
   reply = { ok: true, async json() { return { matches: [{ id: "11" }] }; } };
   await choose({ ...shoe, name: "boot.jpg", type: "image/jpeg" });
-  assert.equal(el("action-status").textContent, "1 loaded albums have a cover like the photo, tagged photo:boot; 1 already carry 20 tags.");
+  assert.equal(el("action-status").textContent, "1 loaded albums have a cover like the photo; 0 tagged photo:boot, 1 not: they already carry 20 tags.");
+  assert.equal(el("tag-filter").value, "photo:shoe.v2");
   reply = { ok: true, async json() { return { matches: [] }; } };
   await choose({ ...shoe, type: "image/webp" });
   assert.equal(el("action-status").textContent, "No loaded album has a cover like the photo.");

@@ -705,9 +705,10 @@ workEl("find-photo").addEventListener("change", async event => {
       if (!userStore.set("tags", album.id, [...tags, tag])) throw new Error("Storage write failed.");
     }
     refreshSavedState(false);
-    actionStatus(matched.length ? `${matched.length} loaded albums have a cover like the photo, tagged ${tag}` +
-      (full ? `; ${full} already carry 20 tags.` : ".") : "No loaded album has a cover like the photo.");
-    if (matched.length) useFilters({...state.view.filters, tag});
+    const tagged = matched.length - full;
+    actionStatus(matched.length ? `${matched.length} loaded albums have a cover like the photo; ${tagged} tagged ${tag}` +
+      (full ? `, ${full} not: they already carry 20 tags.` : ".") : "No loaded album has a cover like the photo.");
+    if (tagged) useFilters({...state.view.filters, tag});
   } catch (error) { savedDataError(/** @type {Error} */ (error).message); }
   finally { /** @type {HTMLInputElement} */ (event.target).value = ""; }
 });

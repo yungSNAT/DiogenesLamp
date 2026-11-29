@@ -335,7 +335,8 @@ fn a_photo_sent_from_the_viewer_lists_the_albums_find_photo_lists() {
     assert_eq!(status, "HTTP/1.0 200 OK");
     let report = json(std::str::from_utf8(&body).unwrap());
     let (_, stdout, _) = find(dir.path(), &[path.to_str().unwrap(), "--limit", "20"]);
-    assert_eq!(ids(&report), ids(&json(&stdout)));
+    let compact = |v: &Value| lamp::pyjson::dumps(v, lamp::pyjson::Style::Compact);
+    assert_eq!(compact(&report), compact(&json(&stdout)));
     assert_eq!(ids(&report)[0], ("11".to_string(), 0));
 }
 
