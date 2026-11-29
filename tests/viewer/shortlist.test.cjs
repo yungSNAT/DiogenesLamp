@@ -889,7 +889,7 @@ test("a photo search shows it is running, keeps only the latest photo's reply an
 test("a failed photo search leaves no running status, an older reply keeps the newer file's name and a new search clears the old error", async () => {
   const album = id => ({ id, seller: "one", title: `Album ${id}`, thumb: "", album_url: `https://one.x.yupoo.com/albums/${id}`, links: [], history: [] });
   let note = null;
-  const { context, el } = createSavedWorkHarness({
+  const { context, el, win } = createSavedWorkHarness({
     albums: [album("11")],
     onSavedDataError: msg => { note.textContent = msg; note.hidden = false; },
   });
@@ -915,12 +915,44 @@ test("a failed photo search leaves no running status, an older reply keeps the n
   choose("a.png");
   choose("b.png");
   await settle();
-  pending[1]({ ok: true, async json() { return { matches: [] }; } });
+  pending[1]({ ok: false, status: 500, statusText: "cannot read the catalogue" });
   await settle();
   assert.equal(input.value, "C:\\fakepath\\b.png");
+  assert.equal(el("action-status").textContent, "Searching for covers like the photo.");
   pending[2]({ ok: true, async json() { return { matches: [{ id: "11" }] }; } });
   await settle();
   assert.equal(input.value, "");
   assert.equal(note.hidden, true);
   assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 1 tagged photo:b.");
+
+  // Another action's warning stays, even one with the text a photo search's storage failure shows.
+  note.textContent = "Shortlist could not be saved. Browser storage may be full or blocked.";
+  note.hidden = false;
+  choose("c.png");
+  await settle();
+  assert.equal(note.hidden, false);
+  pending[3]({ ok: true, async json() { return { matches: [] }; } });
+  await settle();
+  const setItem = win.localStorage.setItem;
+  win.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  choose("d.png");
+  await settle();
+  pending[4]({ ok: true, async json() { return { matches: [{ id: "11" }] }; } });
+  await settle();
+  win.localStorage.setItem = setItem;
+  assert.equal(note.textContent, "Storage write failed.");
+  note.hidden = false;
+  choose("e.png");
+  await settle();
+  assert.equal(note.hidden, false);
+  pending[5]({ ok: true, async json() { return { matches: [] }; } });
+  await settle();
+
+  // A refusal before the search starts leaves another action's status alone.
+  el("action-status").textContent = "Imported 2 rows.";
+  input.files = [{ name: "f.gif", type: "image/gif", size: 5 }];
+  input.fire("change");
+  await settle();
+  assert.equal(el("action-status").textContent, "Imported 2 rows.");
+  assert.equal(note.textContent, "Choose a JPEG, PNG or WebP photo.");
 });
