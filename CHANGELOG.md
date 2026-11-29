@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The viewer's **Find albums by photo** sends a JPEG, PNG or WebP photo to `lamp serve`, which runs `lamp find-photo`'s search on it in memory and tags the matching loaded albums `photo:<file name>`. `POST /find-photo` answers only the viewer's own origin and checks the type and a length of at most 8 MiB before reading the photo.
-- A failed photo search no longer leaves 'Searching for covers like the photo.' on screen, a new search hides the last search's error, and a search answered after a newer one began keeps the newer photo's name in the file control.
+- A failed photo search no longer leaves 'Searching for covers like the photo.' on screen, a new search hides the last search's error unless it was 'Storage write failed.' (another action shows the same text, so that warning stays), and a search answered after a newer one began keeps the newer photo's name in the file control.
 - The viewer resolves shortlisted album IDs once per card update, including older IDs that point to a current listing.
 
 - `[shops.*].url` in `sources.toml`, `index.json` shop entries and the viewer's shops panel now require explicit `http:` or `https:` URLs without embedded credentials, rejecting `javascript:`, `data:`, `file:` and other schemes, a schemeless address such as `weidian.com/?userid=1`, an invalid port and a host name a browser refuses; `lamp` refuses a `sources.toml` or `index.json` holding such a shop, naming it; the viewer drops such an entry and still loads the catalogue.
