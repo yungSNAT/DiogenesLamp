@@ -20,7 +20,7 @@ use crate::out;
 use crate::pyerr;
 use crate::pyjson::{self, Style};
 use crate::pystr;
-use crate::scrape::{self, Interrupt, Options, SellerSummary};
+use crate::scrape::{self, Interrupt, Options, Pool, SellerSummary};
 
 fn as_path(text: &str) -> Result<String, String> {
     Ok(pyerr::pathlib_normalise(text))
@@ -532,10 +532,12 @@ fn cmd_scrape(args: &Args) -> i32 {
         &args.path("data"),
         &run_ts,
         &options,
-        args.int("workers"),
-        args.float("rps"),
+        Pool {
+            workers: args.int("workers"),
+            rps: args.float("rps"),
+            client_factory: None,
+        },
         only.as_ref(),
-        None,
         &mut on_done,
         &interrupt,
     );

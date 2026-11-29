@@ -307,34 +307,43 @@ pub fn scrape_seller(
     budget: &RefreshBudget,
 ) -> Result<SellerSummary> {
     let mut summary = SellerSummary::new(&source.id);
-    scrape_into(
-        &mut summary,
-        &mut 0,
-        client,
-        source,
+    let run = Run {
         data_dir,
         run_ts,
         options,
         stop,
         budget,
-    )?;
+    };
+    scrape_into(&mut summary, &mut 0, client, source, run)?;
     Ok(summary)
+}
+
+/// What every seller in one run shares.
+#[derive(Clone, Copy)]
+struct Run<'a> {
+    data_dir: &'a Path,
+    run_ts: &'a str,
+    options: &'a Options,
+    stop: &'a AtomicBool,
+    budget: &'a RefreshBudget,
 }
 
 /// `scrape_seller` into a caller's summary, so a seller that fails still
 /// has it. `saved_new` counts the leading `new_ids` the last shard save stored.
-#[allow(clippy::too_many_arguments)]
 fn scrape_into(
     summary: &mut SellerSummary,
     saved_new: &mut usize,
     client: &dyn ScrapeClient,
     source: &Source,
-    data_dir: &Path,
-    run_ts: &str,
-    options: &Options,
-    stop: &AtomicBool,
-    budget: &RefreshBudget,
+    run: Run<'_>,
 ) -> Result<()> {
+    let Run {
+        data_dir,
+        run_ts,
+        options,
+        stop,
+        budget,
+    } = run;
     let loaded = load_shard(data_dir, &source.id).and_then(|shard| {
         let run = read_run(data_dir, &source.id)?;
         let failures: BTreeSet<String> = match run.get("failed_ids") {
@@ -777,20 +786,30 @@ pub fn limiter_settings(rps: f64) -> (f64, f64, Vec<(&'static str, f64)>) {
     (rps, 1.0, vec![("photo.yupoo.com", rps)])
 }
 
+/// How `scrape_all` fetches: its worker threads, the global request rate,
+/// and the client each worker uses (the rate-limited HTTP client if `None`).
+pub struct Pool {
+    pub workers: i128,
+    pub rps: f64,
+    pub client_factory: Option<ClientFactory>,
+}
+
 /// Scrape every seller, then rewrite the index from the shards on disk.
-#[allow(clippy::too_many_arguments)]
 pub fn scrape_all(
     sources: &Sources,
     data_dir: &Path,
     run_ts: &str,
     options: &Options,
-    workers: i128,
-    rps: f64,
+    pool: Pool,
     only: Option<&HashSet<String>>,
-    client_factory: Option<ClientFactory>,
     on_done: &mut dyn FnMut(&SellerSummary),
     interrupt: &Interrupt,
 ) -> Result<RunOutcome> {
+    let Pool {
+        workers,
+        rps,
+        client_factory,
+    } = pool;
     let budget = Arc::new(RefreshBudget::new(options.refresh_limit));
     let lock = if options.dry_run {
         None
@@ -872,17 +891,14 @@ pub fn scrape_all(
                 let mut saved_new = 0;
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let client = factory();
-                    scrape_into(
-                        &mut summary,
-                        &mut saved_new,
-                        &*client,
-                        &source,
-                        &data_dir,
-                        &run_ts,
-                        &options,
-                        &stop,
-                        &budget,
-                    )
+                    let run = Run {
+                        data_dir: &data_dir,
+                        run_ts: &run_ts,
+                        options: &options,
+                        stop: &stop,
+                        budget: &budget,
+                    };
+                    scrape_into(&mut summary, &mut saved_new, &*client, &source, run)
                 }));
                 let failure = match outcome {
                     Ok(Ok(())) => None,
