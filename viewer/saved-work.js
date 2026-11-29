@@ -692,14 +692,17 @@ workEl("find-photo").addEventListener("change", async event => {
   const file = /** @type {FileList} */ (/** @type {HTMLInputElement} */ (event.target).files)[0];
   if (!file) return;
   const search = ++photoSearches;
-  // A new search hides the last search's error, never another action's.
+  // A new search hides the last search's own error. A storage failure is not
+  // remembered: another action shows the same text, and its warning must stay.
   const note = workEl("persistence-note");
   if (note.textContent === photoError) note.hidden = true;
   const notServed = "Photo search needs the viewer opened by lamp serve.";
+  const searching = "Searching for covers like the photo.";
+  const storageFailed = "Storage write failed.";
   try {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPEG, PNG or WebP photo.");
     if (file.size > 8 * 1024 * 1024) throw new Error("The photo exceeds 8 MiB.");
-    actionStatus("Searching for covers like the photo.");
+    actionStatus(searching);
     const response = await fetch("/find-photo", {method: "POST", headers: {"Content-Type": file.type}, body: file})
       .catch(() => { throw new Error(notServed); });
     if (!response.ok) throw new Error(`Photo search failed: ${response.statusText || response.status}.`);
@@ -714,7 +717,7 @@ workEl("find-photo").addEventListener("change", async event => {
       const tags = userStore.get("tags", album.id) || [];
       if (tags.includes(tag)) continue;
       if (tags.length >= 20) { full++; continue; }
-      if (!userStore.set("tags", album.id, [...tags, tag])) throw new Error("Storage write failed.");
+      if (!userStore.set("tags", album.id, [...tags, tag])) throw new Error(storageFailed);
     }
     refreshSavedState(false);
     const tagged = matched.length - full;
@@ -724,9 +727,10 @@ workEl("find-photo").addEventListener("change", async event => {
     if (tagged) useFilters({...state.view.filters, tag});
   } catch (error) {
     if (search === photoSearches) {
-      photoError = /** @type {Error} */ (error).message;
-      savedDataError(photoError);
-      actionStatus("");
+      const message = /** @type {Error} */ (error).message;
+      photoError = message === storageFailed ? "" : message;
+      savedDataError(message);
+      if ([workEl("action-status"), workEl("preview-action-status")].some(status => status.textContent === searching)) actionStatus("");
     }
   }
   finally { if (search === photoSearches) /** @type {HTMLInputElement} */ (event.target).value = ""; }
