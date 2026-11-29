@@ -349,6 +349,8 @@ fn the_photo_search_answers_only_the_viewers_own_page_and_reads_nothing_else() {
     let https = format!("https://127.0.0.1:{port}");
     let other_port = format!("http://127.0.0.1:{}", port.wrapping_add(1));
     let rebound = format!("http://attacker.example:{port}");
+    let alias = format!("http://localhost:{port}");
+    let ipv6 = format!("http://[::1]:{port}");
     let too_large = (lamp::http::MAX_IMAGE_BYTES + 1).to_string();
     for (changed, expected) in [
         (vec![("Origin", "http://attacker.example")], "403"),
@@ -358,6 +360,8 @@ fn the_photo_search_answers_only_the_viewers_own_page_and_reads_nothing_else() {
         (vec![("Origin", https.as_str())], "403"),
         (vec![("Origin", other_port.as_str())], "403"),
         (vec![("Origin", "http://127.0.0.1")], "403"),
+        (vec![("Origin", alias.as_str())], "403"),
+        (vec![("Origin", ipv6.as_str())], "403"),
         (vec![("Host", "")], "403"),
         (vec![("Content-Type", "")], "415"),
         (vec![("Content-Type", "image/gif")], "415"),
@@ -376,6 +380,21 @@ fn the_photo_search_answers_only_the_viewers_own_page_and_reads_nothing_else() {
             "{changed:?}: {status}"
         );
     }
+}
+
+#[test]
+fn a_viewer_on_the_default_http_port_may_search() {
+    let dir = common::tmp();
+    let port = serve(dir.path());
+    let (status, _) = post(
+        port,
+        &[("Host", "127.0.0.1"), ("Origin", "http://127.0.0.1")],
+        b"",
+    );
+    assert!(
+        status.starts_with("HTTP/1.0 400 cannot fingerprint the image: "),
+        "{status}"
+    );
 }
 
 #[test]
@@ -416,7 +435,20 @@ fn a_photo_shorter_than_its_length_closes_without_a_reply() {
 fn a_photo_search_without_a_catalogue_is_a_server_error() {
     let dir = common::tmp();
     let path = photo(dir.path());
-    let port = serve(&dir.path().join("data"));
+    let data = dir.path().join("data");
+    let port = serve(&data);
     let (status, _) = post(port, &[], &std::fs::read(&path).unwrap());
-    assert!(status.starts_with("HTTP/1.0 500 "), "{status}");
+    assert_eq!(status, "HTTP/1.0 500 cannot read the catalogue");
+}
+
+#[test]
+fn a_photo_search_over_a_broken_catalogue_is_a_server_error() {
+    let dir = common::tmp();
+    let path = photo(dir.path());
+    let data = dir.path().join("data");
+    catalogue(&data, 1);
+    std::fs::write(data.join("index.json"), "{").unwrap();
+    let port = serve(&data);
+    let (status, _) = post(port, &[], &std::fs::read(&path).unwrap());
+    assert_eq!(status, "HTTP/1.0 500 cannot read the catalogue");
 }
