@@ -517,13 +517,13 @@ impl Handler<'_> {
     /// server, so only the viewer's own origin may ask, and every header is
     /// checked before a byte of the image is read. The image, bounded by the
     /// request deadline and `MAX_IMAGE_BYTES`, stays in memory.
-    fn find_photo(&mut self, body: &mut impl Read, port: u16) {
-        let origin = self
-            .header("Origin")
-            .and_then(|o| o.strip_prefix("http://"));
-        let own_page = self.header("Host").is_some()
-            && origin
-                .is_some_and(|o| o.ends_with(&format!(":{port}")) && valid_host_header(o, port));
+    fn find_photo(&mut self, body: &mut impl Read) {
+        // `handle` has already refused a Host that is not this server's.
+        let own_page = self.header("Host").is_some_and(|host| {
+            self.header("Origin")
+                .and_then(|o| o.strip_prefix("http://"))
+                == Some(host)
+        });
         let media = self
             .header("Content-Type")
             .and_then(|t| t.split(';').next());
@@ -553,12 +553,12 @@ impl Handler<'_> {
                 self.write_body(json.as_bytes());
             }
             Err(e) => {
-                let code = if matches!(e, crate::errors::Error::Value(_)) {
-                    400
+                let reason = e.to_string();
+                if reason.starts_with("cannot fingerprint ") {
+                    self.send_error(400, Some(&reason.replace(['\r', '\n'], " ")), None);
                 } else {
-                    500
-                };
-                self.send_error(code, Some(&e.to_string().replace(['\r', '\n'], " ")), None);
+                    self.send_error(500, Some("cannot read the catalogue"), None);
+                }
             }
         }
     }
@@ -863,7 +863,7 @@ fn handle(stream: &TcpStream, viewer: &Viewer, data_dir: &Path, port: u16) {
     }
     match handler.command.as_str() {
         "GET" | "HEAD" => handler.send_head(),
-        "POST" if handler.path == FIND_PHOTO => handler.find_photo(&mut reader, port),
+        "POST" if handler.path == FIND_PHOTO => handler.find_photo(&mut reader),
         other => {
             let message = format!("Unsupported method ({})", pystr::repr(other));
             handler.send_error(501, Some(&message), None);
