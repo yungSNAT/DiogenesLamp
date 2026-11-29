@@ -885,3 +885,42 @@ test("a photo search shows it is running, keeps only the latest photo's reply an
   ]);
   assert.equal(el("tag-filter").value, "photo:b");
 });
+
+test("a failed photo search leaves no running status, an older reply keeps the newer file's name and a new search clears the old error", async () => {
+  const album = id => ({ id, seller: "one", title: `Album ${id}`, thumb: "", album_url: `https://one.x.yupoo.com/albums/${id}`, links: [], history: [] });
+  let note = null;
+  const { context, el } = createSavedWorkHarness({
+    albums: [album("11")],
+    onSavedDataError: msg => { note.textContent = msg; note.hidden = false; },
+  });
+  note = el("persistence-note");
+  note.hidden = true;
+  const pending = [];
+  context.fetch = () => new Promise(resolve => pending.push(resolve));
+  const input = el("find-photo");
+  const choose = name => {
+    input.files = [{ name, type: "image/png", size: 5 }];
+    input.value = "C:\\fakepath\\" + name;
+    input.fire("change");
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  choose("blank.png");
+  await settle();
+  pending[0]({ ok: false, status: 400, statusText: "cannot fingerprint the image: it is a blank or single-colour picture" });
+  await settle();
+  assert.equal(note.textContent, "Photo search failed: cannot fingerprint the image: it is a blank or single-colour picture.");
+  assert.equal(el("action-status").textContent, "");
+
+  choose("a.png");
+  choose("b.png");
+  await settle();
+  pending[1]({ ok: true, async json() { return { matches: [] }; } });
+  await settle();
+  assert.equal(input.value, "C:\\fakepath\\b.png");
+  pending[2]({ ok: true, async json() { return { matches: [{ id: "11" }] }; } });
+  await settle();
+  assert.equal(input.value, "");
+  assert.equal(note.hidden, true);
+  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 1 tagged photo:b.");
+});
