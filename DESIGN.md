@@ -151,7 +151,7 @@ physically sits above the page, and it is the one element that casts a shadow.
   `0 2px 4px rgb(16 20 30 / 0.10), 0 12px 28px rgb(16 20 30 / 0.12)` light):
   the slide-over panel only.
 
-### Named shape rules
+### Named elevation rules
 
 **The Printed Page Rule.** A surface on the leaf is distinguished by a rule or
 by a tone, never by a shadow. A shadow on the page means the element is
