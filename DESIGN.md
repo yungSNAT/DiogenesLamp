@@ -60,7 +60,7 @@ screen. The light leaf is a cool printed stock, deliberately not a warm cream.
   baseline under a form field, the mark box, the preview form's fields. Both
   values clear 4.5:1 on their own leaf, and at least 5.57:1 on either leaf.
 
-### Named rules
+### Named colour rules
 
 **The Two Ink Rule.** The chrome uses the leaf, the ink and one second ink.
 Every other colour on the screen is a photograph. A platform that wants its
@@ -99,7 +99,7 @@ headline.
   duplicate counts, dates, panel headings.
 - **Brand** (700, 11px, uppercase, 0.14em): the name in the head band.
 
-### Named rules
+### Named type rules
 
 **The Tabular Figure Rule.** Every number the interface owns is set in the
 mono stack with `font-variant-numeric: tabular-nums`, and any figure that
@@ -151,7 +151,7 @@ physically sits above the page, and it is the one element that casts a shadow.
   `0 2px 4px rgb(16 20 30 / 0.10), 0 12px 28px rgb(16 20 30 / 0.12)` light):
   the slide-over panel only.
 
-### Named rules
+### Named shape rules
 
 **The Printed Page Rule.** A surface on the leaf is distinguished by a rule or
 by a tone, never by a shadow. A shadow on the page means the element is
