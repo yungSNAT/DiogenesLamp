@@ -783,7 +783,18 @@ const DEMO_ALBUMS: usize = 2000;
 /// `lamp demo`: synthetic data in a new directory under the system temporary
 /// directory, never `--data`, served until Ctrl+C and then removed.
 fn cmd_demo(args: &Args) -> i32 {
-    let dir = std::env::temp_dir().join(crate::storage::temp_name("lamp-demo-", ""));
+    demo_in(args, crate::storage::temp_name("lamp-demo-", ""))
+}
+
+/// A name nobody can predict, so another user cannot claim the directory first.
+fn demo_in(args: &Args, name: crate::errors::Result<String>) -> i32 {
+    let dir = match name {
+        Ok(name) => std::env::temp_dir().join(name),
+        Err(e) => {
+            out::err(&format!("error: could not choose a demo directory: {e}"));
+            return 1;
+        }
+    };
     // Bind first, so a busy port fails before anything is written.
     let Some(server) = listen(&dir, args) else {
         return 1;

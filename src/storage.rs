@@ -26,29 +26,38 @@ pub type Shard = IndexMap<String, Map>;
 const TEMP_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
 
 /// A fresh name in `dir` like `tempfile.NamedTemporaryFile(prefix, suffix)`.
-pub fn temp_name(prefix: &str, suffix: &str) -> String {
+/// Without random bytes it fails: the name would be one anybody could predict.
+pub fn temp_name(prefix: &str, suffix: &str) -> Result<String> {
+    temp_name_from(getrandom::fill, prefix, suffix)
+}
+
+fn temp_name_from(
+    fill: fn(&mut [u8]) -> std::result::Result<(), getrandom::Error>,
+    prefix: &str,
+    suffix: &str,
+) -> Result<String> {
     let mut bytes = [0u8; 8];
-    let _ = getrandom::fill(&mut bytes);
+    fill(&mut bytes)
+        .map_err(|e| Error::Os(format!("No random bytes for a temporary name: {e}")))?;
     let middle: String = bytes
         .iter()
         .map(|b| TEMP_CHARS[usize::from(*b) % TEMP_CHARS.len()] as char)
         .collect();
-    format!("{prefix}{middle}{suffix}")
+    Ok(format!("{prefix}{middle}{suffix}"))
 }
 
 /// Create a new temporary file beside `dest`, as NamedTemporaryFile does.
 pub fn create_temp(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathBuf, std::fs::File)> {
     // 100 names, as tempfile tries, before giving up.
-    (0..100)
-        .map(|_| dir.join(temp_name(prefix, suffix)))
-        .find_map(
-            |path| match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(file) => Some(Ok((path, file))),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
-                Err(e) => Some(Err(Error::Os(pyerr::os_error(&e, Call::Open, &path)))),
-            },
-        )
-        .unwrap_or_else(|| Err(Error::Os("No usable temporary file name found".into())))
+    for _ in 0..100 {
+        let path = dir.join(temp_name(prefix, suffix)?);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::Os(pyerr::os_error(&e, Call::Open, &path))),
+        }
+    }
+    Err(Error::Os("No usable temporary file name found".into()))
 }
 
 /// Write JSON through a temporary file and a replace, so readers never see
