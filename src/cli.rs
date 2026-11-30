@@ -938,6 +938,17 @@ pub(crate) mod tests {
         assert_eq!(input.position(), 1);
     }
 
+    #[test]
+    fn demo_refuses_to_start_without_a_random_directory_name() {
+        let args = Args(
+            build_parser()
+                .try_get_matches_from(["lamp", "demo"])
+                .unwrap(),
+        );
+        let name = Err(crate::errors::Error::Os("No random bytes".into()));
+        assert_eq!(super::demo_in(&args, name), 1);
+    }
+
     /// Runs the named unit test again in a child process whose local time is
     /// UTC+05:30, a zone with no daylight saving, and reports which side this is.
     #[cfg(unix)]

@@ -496,3 +496,18 @@ pub fn write_pending(data_dir: &Path, runs: &Map) -> Result<()> {
         ),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn temp_name_refuses_without_random_bytes() {
+        let name = super::temp_name_from(|_| Err(getrandom::Error::UNSUPPORTED), "lamp-demo-", "");
+        let error = name.expect_err("a name with no random bytes is predictable");
+        assert!(
+            error
+                .to_string()
+                .starts_with("No random bytes for a temporary name"),
+            "{error}"
+        );
+    }
+}
