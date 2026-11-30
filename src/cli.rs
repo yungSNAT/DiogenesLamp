@@ -789,6 +789,9 @@ fn cmd_demo(args: &Args) -> i32 {
 /// A name nobody can predict, so another user cannot claim the directory first.
 fn demo_in(args: &Args, name: crate::errors::Result<String>) -> i32 {
     let dir = match name {
+        // The demo belongs in the shared temporary directory; its name is
+        // random and `create_dir` below refuses one that already exists.
+        // nosemgrep: rust.lang.security.temp-dir.temp-dir
         Ok(name) => std::env::temp_dir().join(name),
         Err(e) => {
             out::err(&format!("error: could not choose a demo directory: {e}"));
