@@ -14,8 +14,8 @@ use lamp::http::FetchError;
 use lamp::ingest::{Source, Sources};
 use lamp::pyjson::{Map, Value};
 use lamp::scrape::{
-    ClientFactory, Interrupt, Options, RefreshBudget, ScrapeClient, SellerSummary, scrape_all,
-    scrape_seller,
+    ClientFactory, Interrupt, Options, Pool, RefreshBudget, ScrapeClient, SellerSummary,
+    scrape_all, scrape_seller,
 };
 use lamp::storage::{Shard, load_shard, read_run, write_shard};
 
@@ -277,10 +277,12 @@ fn all(
         dir,
         run_ts,
         &options,
-        workers,
-        8.0,
+        Pool {
+            workers,
+            rps: 8.0,
+            client_factory: Some(client.factory()),
+        },
         only.as_ref(),
-        Some(client.factory()),
         &mut |_| {},
         &interrupt,
     )
@@ -1176,10 +1178,12 @@ fn scrape_all_writes_the_index_and_keeps_scoped_sellers() {
         dir.path(),
         T1,
         &opts(),
-        4,
-        8.0,
+        Pool {
+            workers: 4,
+            rps: 8.0,
+            client_factory: Some(make_client().factory()),
+        },
         None,
-        Some(make_client().factory()),
         &mut |_| {},
         &interrupt,
     )
@@ -1804,10 +1808,12 @@ fn notify_run(
         dir,
         run_ts,
         &options,
-        1,
-        8.0,
+        Pool {
+            workers: 1,
+            rps: 8.0,
+            client_factory: Some(factory),
+        },
         None,
-        Some(factory),
         &mut |_| {},
         &Interrupt::default(),
     )?;
@@ -2037,10 +2043,12 @@ fn interrupted_notify_run(client: &FakeClient, dir: &Path, run_ts: &str) {
         dir,
         run_ts,
         &notifying(),
-        1,
-        8.0,
+        Pool {
+            workers: 1,
+            rps: 8.0,
+            client_factory: Some(client.factory()),
+        },
         None,
-        Some(client.factory()),
         &mut |_| interrupt.press(),
         &interrupt,
     )
@@ -2101,10 +2109,12 @@ fn the_next_notify_run_reports_what_a_failed_one_stored() {
         dir.path(),
         T1,
         &notifying(),
-        1,
-        8.0,
+        Pool {
+            workers: 1,
+            rps: 8.0,
+            client_factory: Some(make_client().factory()),
+        },
         None,
-        Some(make_client().factory()),
         &mut |_| {},
         &Interrupt::default(),
     )
@@ -2173,10 +2183,12 @@ fn each_seller_is_reported_as_it_finishes() {
         dir.path(),
         T1,
         &opts(),
-        2,
-        8.0,
+        Pool {
+            workers: 2,
+            rps: 8.0,
+            client_factory: Some(make_client().factory()),
+        },
         None,
-        Some(make_client().factory()),
         &mut |s| seen.lock().unwrap().push(s.seller.clone()),
         &interrupt,
     )
@@ -2204,10 +2216,12 @@ fn ctrl_c_writes_the_index_then_reports_the_interrupt() {
         dir.path(),
         T1,
         &opts(),
-        1,
-        8.0,
+        Pool {
+            workers: 1,
+            rps: 8.0,
+            client_factory: Some(make_client().factory()),
+        },
         None,
-        Some(make_client().factory()),
         &mut |_| {
             let mut pressed = pressed.lock().unwrap();
             if !*pressed {
@@ -2259,10 +2273,12 @@ fn a_second_ctrl_c_abandons_running_sellers_but_still_writes_the_index() {
         dir.path(),
         T1,
         &opts(),
-        2,
-        8.0,
+        Pool {
+            workers: 2,
+            rps: 8.0,
+            client_factory: Some(client.factory()),
+        },
         None,
-        Some(client.factory()),
         &mut |_| {
             let mut presses = presses.lock().unwrap();
             if *presses == 0 {
@@ -2375,9 +2391,11 @@ fn scrape_lock_precedes_any_fetch_and_dry_runs_create_nothing() {
         dir.path(),
         "2026-09-26T00:00:00+00:00",
         &opts(),
-        4,
-        8.0,
-        None,
+        Pool {
+            workers: 4,
+            rps: 8.0,
+            client_factory: None,
+        },
         None,
         &mut |_| {},
         &interrupt,
@@ -2392,9 +2410,11 @@ fn scrape_lock_precedes_any_fetch_and_dry_runs_create_nothing() {
             dry_run: true,
             ..opts()
         },
-        4,
-        8.0,
-        None,
+        Pool {
+            workers: 4,
+            rps: 8.0,
+            client_factory: None,
+        },
         None,
         &mut |_| {},
         &interrupt,
