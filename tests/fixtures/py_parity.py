@@ -150,50 +150,36 @@ FLOATS = ["1.5", "-0.0", "inf", "-Infinity", "nan", "+NaN", "1e308", "1e309", "-
 STRIPS = [" a ", "\t\n a \x0b\x0c\r", "\u3000a\u2003", "\x1c\x1d\x1e\x1fa\x85", "\u200ba\u200b"]
 
 
-def main():
-    groups = sys.argv[1:]
-    out = {
-        "generator": f"Python {platform.python_version()}: py_parity.py {' '.join(groups)}",
-        "json": [loads_case(t) for t in JSON],
-        "json_pairs": [[a, b, json.loads(a) == json.loads(b)] for a, b in PAIRS],
-        "urlsplit": [split_case(u) for u in URLS],
-        "urlunsplit": [[p, up.urlunsplit(p)] for p in UNSPLIT],
-        "urljoin": [],
-        "unquote": [],
-        "quote": [[s, safe, up.quote(s, safe=safe)] for s, safe in QUOTE],
-        "parse_qsl": [[q, [list(p) for p in up.parse_qsl(q)]] for q in QSL],
-        "iso": [iso_case(t) for t in ISO],
-        "repr": [[s, repr(s)] for s in STRINGS],
-        "splitlines": [[s, s.splitlines()] for s in LINES],
-        "int": [],
-        "float": [],
-        "strip": [[s, s.strip(), s.lstrip(), s.rstrip()] for s in STRIPS],
-    }
-    for base, url in JOINS:
-        try:
-            out["urljoin"].append([base, url, up.urljoin(base, url)])
-        except ValueError as e:
-            out["urljoin"].append([base, url, None, str(e)])
-    for s in UNQUOTE:
-        try:
-            strict = up.unquote(s, errors="strict")
-        except UnicodeDecodeError:
-            strict = None
-        out["unquote"].append([s, up.unquote(s), strict])
-    for t in INTS:
-        try:
-            v = int(t)
-            out["int"].append([t, str(max(-I128_MAX, min(I128_MAX, v)))])
-        except ValueError:
-            out["int"].append([t, None])
-    for t in FLOATS:
-        try:
-            out["float"].append([t, repr(float(t))])
-        except ValueError:
-            out["float"].append([t, None])
-    unknown = set(groups) - set(out) | ({"generator"} & set(groups))
-    if not groups or unknown:
-        sys.exit(f"name one or more groups; unknown: {sorted(unknown)}")
+def join_case(base, url):
+    try:
+        return [base, url, up.urljoin(base, url)]
+    except ValueError as e:
+        return [base, url, None, str(e)]
+
+
+def unquote_case(s):
+    try:
+        strict = up.unquote(s, errors="strict")
+    except UnicodeDecodeError:
+        strict = None
+    return [s, up.unquote(s), strict]
+
+
+def int_case(t):
+    try:
+        return [t, str(max(-I128_MAX, min(I128_MAX, int(t))))]
+    except ValueError:
+        return [t, None]
+
+
+def float_case(t):
+    try:
+        return [t, repr(float(t))]
+    except ValueError:
+        return [t, None]
+
+
+def write(out, groups):
     sections = []
     for key, value in out.items():
         if key != "generator" and key not in groups:
@@ -204,6 +190,31 @@ def main():
         else:
             sections.append(f'"{key}": {json.dumps(value)}')
     sys.stdout.write("{\n" + ",\n".join(sections) + "\n}\n")
+
+
+def main():
+    groups = sys.argv[1:]
+    out = {
+        "generator": f"Python {platform.python_version()}: py_parity.py {' '.join(groups)}",
+        "json": [loads_case(t) for t in JSON],
+        "json_pairs": [[a, b, json.loads(a) == json.loads(b)] for a, b in PAIRS],
+        "urlsplit": [split_case(u) for u in URLS],
+        "urlunsplit": [[p, up.urlunsplit(p)] for p in UNSPLIT],
+        "urljoin": [join_case(base, url) for base, url in JOINS],
+        "unquote": [unquote_case(s) for s in UNQUOTE],
+        "quote": [[s, safe, up.quote(s, safe=safe)] for s, safe in QUOTE],
+        "parse_qsl": [[q, [list(p) for p in up.parse_qsl(q)]] for q in QSL],
+        "iso": [iso_case(t) for t in ISO],
+        "repr": [[s, repr(s)] for s in STRINGS],
+        "splitlines": [[s, s.splitlines()] for s in LINES],
+        "int": [int_case(t) for t in INTS],
+        "float": [float_case(t) for t in FLOATS],
+        "strip": [[s, s.strip(), s.lstrip(), s.rstrip()] for s in STRIPS],
+    }
+    unknown = set(groups) - set(out) | ({"generator"} & set(groups))
+    if not groups or unknown:
+        sys.exit(f"name one or more groups; unknown: {sorted(unknown)}")
+    write(out, groups)
 
 
 main()
