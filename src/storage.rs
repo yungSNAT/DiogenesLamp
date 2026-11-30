@@ -31,11 +31,10 @@ pub fn temp_name(prefix: &str, suffix: &str) -> Result<String> {
     temp_name_from(getrandom::fill, prefix, suffix)
 }
 
-fn temp_name_from(
-    fill: fn(&mut [u8]) -> std::result::Result<(), getrandom::Error>,
-    prefix: &str,
-    suffix: &str,
-) -> Result<String> {
+/// The source of random bytes; tests pass one that fails or repeats.
+type Fill = fn(&mut [u8]) -> std::result::Result<(), getrandom::Error>;
+
+fn temp_name_from(fill: Fill, prefix: &str, suffix: &str) -> Result<String> {
     let mut bytes = [0u8; 8];
     fill(&mut bytes)
         .map_err(|e| Error::Os(format!("No random bytes for a temporary name: {e}")))?;
@@ -48,9 +47,18 @@ fn temp_name_from(
 
 /// Create a new temporary file beside `dest`, as NamedTemporaryFile does.
 pub fn create_temp(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathBuf, std::fs::File)> {
+    create_temp_from(getrandom::fill, dir, prefix, suffix)
+}
+
+fn create_temp_from(
+    fill: Fill,
+    dir: &Path,
+    prefix: &str,
+    suffix: &str,
+) -> Result<(PathBuf, std::fs::File)> {
     // 100 names, as tempfile tries, before giving up.
     for _ in 0..100 {
-        let path = dir.join(temp_name(prefix, suffix)?);
+        let path = dir.join(temp_name_from(fill, prefix, suffix)?);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -518,5 +526,15 @@ mod tests {
                 .starts_with("No random bytes for a temporary name"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn create_temp_gives_up_when_every_name_is_taken() {
+        // Bytes that never change give the same name each time.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tmpaaaaaaaa.tmp"), "taken").unwrap();
+        let error = super::create_temp_from(|_| Ok(()), dir.path(), "tmp", ".tmp")
+            .expect_err("the only name is taken");
+        assert_eq!(error.to_string(), "No usable temporary file name found");
     }
 }
