@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use common::{json, lamp, obj, read_json, write};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
-use lamp::covers::crop::{CROP_HASH_DISTANCE, CROP_WINDOW_COUNT, MIN_CROP_EDGE, parse_crop_hashes};
+use lamp::covers::crop::{
+    CROP_HASH_DISTANCE, CROP_HASH_HEX_LEN, CROP_WINDOW_COUNT, MIN_CROP_EDGE, min_crop_score,
+    parse_crop_hashes,
+};
 use lamp::covers::{cover_facts, image_crop_fingerprint, image_hash};
 use lamp::maintenance::prepare_covers;
 use lamp::pyjson::Value;
@@ -516,4 +519,168 @@ fn bordered_low_contrast_content_with_uniform_full_dhash_still_searches() {
     assert_eq!(code, 0, "{stderr}");
     let rep = json(&stdout);
     assert_eq!(ids(&rep).first().map(|x| x.0.as_str()), Some("10"));
+}
+
+#[test]
+fn crop_hashes_are_bit_exact_across_platforms() {
+    let dir = common::tmp();
+    let macro_p = dir.path().join("macro.png");
+    save_png(&macro_p, &macro_cover(160, 160));
+    let pattern_p = dir.path().join("pattern.png");
+    save_png(&pattern_p, &patterned(80, 80));
+    let two_tone_p = dir.path().join("two_tone.png");
+    let two_tone = RgbImage::from_fn(128, 128, |_, y| {
+        let v = if y < 64 { 100 } else { 180 };
+        Rgb([v, v, v])
+    });
+    save_png(&two_tone_p, &two_tone);
+    for (name, p, expected) in [
+        (
+            "macro",
+            &macro_p,
+            "368e4dc9b20e30f3368e4dc9b20e30f3258f5bdaa10fa1702a9995ea19ea159933c04cbf40bf4c876aaa1915e6ee151933b30044bfbf4c4529a902fc1783f8d636b6c949c936c9322a9cf16a639cd50a24c8db363fc0db241ce3e31c1ce3e3184936b69236c936c96a9c95d51ce2156a36c0c9db40bf49361ce3e3e26398639849c936b2c93636c96aea1c95e3150cea36b640cbbf4980b61c9c63e39c63c49c49c9c9363636c9c96aeaea1c1c1c6aaa37b7b64040c0b6b71c9c9c6363639c9c368e49b20ef30d8e369e4dc9b20cb27136b60e4df1f10d0c2a9915d5ea1962ea258f4adae50f24f0338040ccbf013fbf",
+        ),
+        (
+            "pattern",
+            &pattern_p,
+            "722b15af15f21155722b15af15f21155744f104f0055ff8d2117a815a0347fef18cc943d0015ffeb215514e71457ff18186d04db007fff28365f8aff4c10103b4d50cd4032bbc39f21201026bf6f3f6b53bcc2be4f14c8166f81bf4500fa216e45be52bfcd40c4913d5d8e4f00341d6b5345fe0482bae91e277200bafe01b3674565cf5012bf509d7d301120be4f1e6b13da80fb7f05da102f673b4d007a226744be11bfef40ca907f4f826f0128912f7345df4580dbca900f320672fe0d2667721b35111015bffa620deb8fefaa5004706951c30547ef6a215f84ef14e3a0757609b3007b10ffaa1aae9cbf04db0075",
+        ),
+        (
+            "two_tone",
+            &two_tone_p,
+            "000000800000008000000080000000800000008000000080000080800080800000008080008080000000008080800000000000808080000000008080000080800000800080008000000080008000800000008000800080000000800080008000000080800080800000008080008080000000808000808000000080800080800000000080808000000000008080800000000000808080000000000080808000000000000000000000000000000000000000000000000000000000000000000000000080800080800000000080000000800000008080800000000000800000008000000080000000800000008000000080",
+        ),
+    ] {
+        let h = cover_facts(p)["cover_crop_hash"].py_str();
+        assert_eq!(h.len(), CROP_HASH_HEX_LEN, "{name}");
+        assert_eq!(h, expected, "{name}");
+    }
+}
+
+#[test]
+fn shared_template_cannot_outrank_full_cover_and_tiers_order_matches() {
+    let dir = common::tmp();
+    let root = dir.path();
+    let data = root.join("data");
+    let full = macro_cover(160, 160);
+    // "01" shares the non-uniform 55% bottom-right window (x>=72, y>=72) with "99",
+    // whilst the rest of the image is a distinct striped canvas.
+    let mut shared_partial = RgbImage::from_fn(160, 160, |x, y| {
+        let v = if (x / 10 + y / 7) % 2 == 0 { 25 } else { 235 };
+        Rgb([v, 255 - v, (x % 200) as u8])
+    });
+    let corner = image::imageops::crop_imm(&full, 72, 72, 88, 88).to_image();
+    image::imageops::replace(&mut shared_partial, &corner, 72, 72);
+
+    let p01 = data.join("thumbs/one/01.png");
+    let p99 = data.join("thumbs/one/99.png");
+    save_png(&p01, &shared_partial);
+    save_png(&p99, &full);
+    write_single_seller_catalogue(
+        &data,
+        &[
+            album_entry("01", None, None, false),
+            album_entry("99", None, None, false),
+        ],
+        &["01", "99"],
+    );
+    prepare_covers(&data, 10).unwrap();
+
+    // Direct CropScore unit checks covering dHash tier 1 -> pHash tier 0 upgrade & tie retention.
+    let fp = image_crop_fingerprint(&p99).unwrap();
+    let dh = fp.full_dhash.unwrap();
+    let c99 = parse_crop_hashes(&cover_facts(&p99)["cover_crop_hash"].py_str()).unwrap();
+    let c01 = parse_crop_hashes(&cover_facts(&p01)["cover_crop_hash"].py_str()).unwrap();
+    let score_99 = min_crop_score(&fp, Some(dh), Some(&c99), 8).unwrap();
+    let score_01 = min_crop_score(&fp, Some(!dh), Some(&c01), 8).unwrap();
+    assert_eq!(score_99.tier, 0);
+    assert!(
+        score_01.tier > score_99.tier,
+        "01={} 99={}",
+        score_01.tier,
+        score_99.tier
+    );
+
+    let mut noisy_heads = vec![None; CROP_WINDOW_COUNT];
+    noisy_heads[0] = fp.query_windows.first().copied();
+    noisy_heads[1] = fp.query_windows.get(1).map(|h| h ^ 3);
+    let upgraded = min_crop_score(&fp, Some(dh ^ 0x1f), Some(&noisy_heads), 8).unwrap();
+    assert_eq!((upgraded.tier, upgraded.distance), (0, 0));
+    let legacy_mid = min_crop_score(&fp, Some(dh ^ 0x3f), None, 8).unwrap();
+    assert_eq!((legacy_mid.tier, legacy_mid.distance), (1, 6));
+
+    // Exact full query and darkened JPEG query both rank "99" first ahead of "01".
+    let (code, stdout, stderr) = find(root, &[p99.to_str().unwrap(), "--crop-tolerant"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(ids(&json(&stdout))[0].0, "99");
+
+    let darkened = RgbImage::from_fn(160, 160, |x, y| {
+        let p = full.get_pixel(x, y).0;
+        Rgb(p.map(|v| (f64::from(v) * 0.85) as u8))
+    });
+    let jpg_query = root.join("q99_dark.jpg");
+    let mut jpg = Vec::new();
+    DynamicImage::ImageRgb8(darkened)
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut jpg, 70,
+        ))
+        .unwrap();
+    write(&jpg_query, jpg);
+    let (code, stdout, stderr) = find(root, &[jpg_query.to_str().unwrap(), "--crop-tolerant"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(ids(&json(&stdout))[0].0, "99");
+}
+
+#[test]
+fn prepare_covers_repairs_malformed_non_empty_crop_hash_and_keeps_empty() {
+    let dir = common::tmp();
+    let root = dir.path();
+    let data = root.join("data");
+    save_png(&data.join("thumbs/one/10.png"), &patterned(24, 24));
+    save_png(&data.join("thumbs/one/11.png"), &patterned(24, 24));
+    save_png(&data.join("thumbs/one/12.png"), &patterned(8, 8));
+    let valid_path = data.join("thumbs/one/13.png");
+    save_png(&valid_path, &patterned(24, 24));
+    let valid = cover_facts(&valid_path);
+    let all_zero = "0000000000000000".repeat(CROP_WINDOW_COUNT);
+    write_single_seller_catalogue(
+        &data,
+        &[
+            album_entry("10", Some("0123456789abcdef"), Some("bad-crop"), true),
+            album_entry("11", Some("0123456789abcdef"), Some(&all_zero), true),
+            album_entry("12", Some("0123456789abcdef"), Some(""), true),
+            album_entry(
+                "13",
+                Some(&valid["cover_hash"].py_str()),
+                Some(&valid["cover_crop_hash"].py_str()),
+                true,
+            ),
+        ],
+        &["10", "11", "12", "13"],
+    );
+
+    let first = prepare_covers(&data, 10).unwrap();
+    assert!(matches!(first["processed"], Value::Int(2)), "{first:?}");
+    let again = prepare_covers(&data, 10).unwrap();
+    assert!(matches!(again["processed"], Value::Int(0)), "{again:?}");
+    assert!(matches!(again["snapshot"], Value::Null), "{again:?}");
+
+    let shard = read_json(&data.join("catalog/one.json"));
+    let albums = obj(&shard)["albums"].as_array().unwrap();
+    assert_eq!(
+        obj(&albums[0])["cover_crop_hash"].py_str().len(),
+        CROP_HASH_HEX_LEN
+    );
+    assert_eq!(
+        obj(&albums[1])["cover_crop_hash"].py_str().len(),
+        CROP_HASH_HEX_LEN
+    );
+    assert_eq!(obj(&albums[2])["cover_crop_hash"].py_str(), "");
+
+    let (code, out, err) = lamp(&["prepare-covers", "--help"], None);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.contains("most cached covers to prepare in one run"),
+        "{out}"
+    );
 }

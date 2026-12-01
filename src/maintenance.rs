@@ -69,8 +69,8 @@ fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// Metadata files as (relative posix path, path).
-pub fn metadata_files(root: &Path) -> Result<Vec<(String, PathBuf)>> {
+/// Metadata files as (relative posix path, path), plus total byte size.
+pub(super) fn metadata_files_sized(root: &Path) -> Result<(Vec<(String, PathBuf)>, u64)> {
     let mut files = Vec::new();
     let index = root.join("index.json");
     if index.exists() {
@@ -94,7 +94,12 @@ pub fn metadata_files(root: &Path) -> Result<Vec<(String, PathBuf)>> {
     if total > MAX_METADATA_BYTES {
         return value("metadata exceeds 256 MB");
     }
-    Ok(files)
+    Ok((files, total))
+}
+
+/// Metadata files as (relative posix path, path).
+pub fn metadata_files(root: &Path) -> Result<Vec<(String, PathBuf)>> {
+    Ok(metadata_files_sized(root)?.0)
 }
 
 fn sellers_of(index: &Value) -> Vec<Map> {

@@ -428,13 +428,17 @@ detail refreshes.
 
     lamp --data data prepare-covers --limit 1000
 
-This command processes cached covers locally, saves a metadata snapshot before
-it changes the first cover and reports byte counts and failures. Repeat it to
-process the next batch; prepared covers are skipped, and a batch with nothing
-left to prepare saves no snapshot (its report shows `"snapshot": null`).
-Covers missing from disk are skipped too, without counting against `--limit`,
-and counted in the report's `missing_covers` (only those the batch passes
-before it fills); `lamp scrape` fetches them again.
+This command processes cached covers locally (up to `--limit`, 1,000 by default), saves
+a metadata snapshot before it changes the first cover and reports byte counts and failures
+(exiting 1 if `errors` is non-empty). Repeat it to process the next batch until
+`"processed": 0`; prepared covers with a usable fingerprint are skipped (whilst malformed
+non-empty `cover_crop_hash` strings are repaired and empty `""` markers for `< 16×16` or
+solid covers stay skipped), and a batch with nothing left to prepare saves no snapshot (its
+report shows `"snapshot": null`). Backfill refuses to write a shard that would push
+catalogue metadata past the 256 MB snapshot limit. Covers missing from disk are skipped
+too, without counting against `--limit`, and counted in the report's `missing_covers` (only
+those the batch passes before it fills); `lamp scrape` fetches them again. Failed cover
+attempts still consume `--limit`.
 Resizing replaces the cached image with a smaller copy, so preserve original
 images separately if you need them. Metadata snapshots do not restore original
 cover pixels. The command makes no network requests.
@@ -452,17 +456,20 @@ To start from a picture instead, such as a screenshot of a listing:
     lamp --data data find-photo screenshot.jpg
     lamp --data data find-photo --crop-tolerant cropped-screenshot.jpg
 
-It prints a JSON report of the indexed albums whose cover fingerprint is
+It prints a JSON report of the indexed albums whose cover fingerprint matches
 within 8 bits, nearest first, up to `--limit N` of them (8 by default, at most
 20). Default mode checks `cover_hash` only, finding the same picture resized,
 recompressed or slightly brightened whilst missing crops and framed
-screenshots. Pass `--crop-tolerant` to check the second multi-window 2D-DCT
-fingerprint (`cover_crop_hash`, within 6 bits after trimming paired outer
-borders) alongside `cover_hash`:
+screenshots. Pass `--crop-tolerant` to also compare the 480-hex-character
+multi-window integer 2D-DCT fingerprint (`cover_crop_hash`, using a heuristic,
+provisional 6-bit threshold after trimming paired outer borders), ranking
+full-image matches ahead of whole-image crop matches ahead of partial-window
+matches (`without_hash` counts albums missing both usable `cover_hash` and
+`cover_crop_hash` fingerprints):
 
     {
       "image_hash": "c26d6d6d3131310d",
-      "image_crop_hash": "45683b333ac5c569... (30 x 16 hex chars)",
+      "image_crop_hash": "45683b333ac5c569... (480 hex chars: 30 x 16)",
       "searched": 1,
       "without_hash": 0,
       "matches": [
@@ -478,16 +485,18 @@ borders) alongside `cover_hash`:
     }
 
 `scrape` and `prepare-covers` store `cover_crop_hash` alongside `cover_hash`;
-re-run `lamp prepare-covers` once to backfill an existing catalogue (`--crop-tolerant`
-still matches bordered screenshots against `cover_hash` before backfill). Images
-smaller than 16×16 pixels (for `--crop-tolerant`) or single-colour pictures are
-refused. In the viewer `lamp serve` opens, **Find albums by photo** (under
-**More filters and saved work**) runs the default 8-bit search with a limit of
-20 and tags the matches `photo:<file name>`; the photo goes only to that local
-server and is not saved. `lamp serve` listens on 127.0.0.1 only, and
-`POST /find-photo` is its one route that reads a request body; it answers only
-the viewer's own page. The image is read under the cover limits (JPEG, PNG or
-WebP, at most 8 MiB and 20 megapixels), and nothing is written or fetched.
+for existing catalogues, run `lamp prepare-covers` in repeated batches of up
+to 1,000 covers until `"processed": 0` (`--crop-tolerant` uses `cover_hash`
+alone before backfill, so heavily bordered screenshots are not guaranteed to
+match until backfilled). Images smaller than 16×16 pixels (for `--crop-tolerant`)
+or single-colour pictures are refused. In the viewer `lamp serve` opens, **Find
+albums by photo** (under **More filters and saved work**) runs the default 8-bit
+search with a limit of 20 and tags the matches `photo:<file name>`; the photo goes
+only to that local server and is not saved. `lamp serve` listens on 127.0.0.1
+only, and `POST /find-photo` is its one route that reads a request body; it
+answers only the viewer's own page. The image is read under the cover limits
+(JPEG, PNG or WebP, at most 8 MiB and 20 megapixels), and nothing is written or
+fetched.
 
 ## Politeness and scope
 

@@ -68,11 +68,15 @@ fn create_temp_from(
     Err(Error::Os("No usable temporary file name found".into()))
 }
 
+pub(crate) fn serialize_json(obj: &Value) -> String {
+    pyerr::native_newlines(&pyjson::dumps(obj, Style::Compact))
+}
+
 /// Write JSON through a temporary file and a replace, so readers never see
 /// a partial file. The replace is retried: on Windows it can lose briefly
 /// against a reader holding the destination open.
 pub fn atomic_write_json(path: &Path, obj: &Value) -> Result<()> {
-    let body = pyerr::native_newlines(&pyjson::dumps(obj, Style::Compact));
+    let body = serialize_json(obj);
     let parent = path.parent().unwrap_or(Path::new("."));
     pyerr::mkdir_parents(parent).map_err(Error::Os)?;
     let name = path

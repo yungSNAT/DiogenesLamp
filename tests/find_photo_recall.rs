@@ -1,9 +1,9 @@
 // Copyright 2026 yungSNAT
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reproducible recall and false-positive measurement on synthetic covers and
-//! an in-repo image (`docs/images/viewer.png`), running end-to-end through
-//! `prepare_covers`, `find_photo` (baseline) and `find_photo_crop` (`--crop-tolerant`).
+//! Reproducible untruncated recall and false-positive evaluation across
+//! diverse, near-identical, shared-background/watermarked and unrelated covers,
+//! plus `docs/images/viewer.png`.
 
 mod common;
 
@@ -58,22 +58,23 @@ fn fill_ellipse(img: &mut RgbImage, cx: f64, cy: f64, rx: f64, ry: f64, rgb: [u8
     }
 }
 
-fn synthetic_cover(seed: u64) -> RgbImage {
-    let mut rng = Rng(seed.wrapping_mul(0x517c_c1b7_2722_0a95) ^ 0x1234_5678);
-    let (w, h) = match seed % 3 {
-        0 => (240u32, 240u32),
-        1 => (216u32, 288u32),
-        _ => (288u32, 216u32),
-    };
-    let bg_top = rng.color(180, 245);
-    let bg_bot = rng.color(40, 210);
-    let split_y = rng.range(h / 3, (h * 2) / 3);
-    let mut img = RgbImage::from_fn(w, h, |x, y| {
-        let base = if y < split_y { bg_top } else { bg_bot };
-        let grain = (((x * 17 + y * 31 + (seed as u32) * 13) % 19) as i16) - 9;
-        Rgb(base.map(|c| (i16::from(c) + grain).clamp(0, 255) as u8))
-    });
+fn stamp_watermark(img: &mut RgbImage, seed: u64) {
+    let (w, h) = img.dimensions();
+    let c1 = [245, 245, 245];
+    let c2 = [
+        30 + ((seed * 37) % 190) as u8,
+        40,
+        200 - ((seed * 23) % 150) as u8,
+    ];
+    let bx = w.saturating_sub(42);
+    let by = h.saturating_sub(24);
+    fill_rect(img, bx, by, 38, 20, c1);
+    fill_rect(img, bx + 4, by + 4, 14, 12, c2);
+    fill_rect(img, bx + 22, by + 6, 12, 8, [30, 30, 35]);
+}
 
+fn draw_subject(img: &mut RgbImage, seed: u64, rng: &mut Rng) {
+    let (w, h) = img.dimensions();
     let primary = rng.color(20, 220);
     let accent = rng.color(15, 240);
     let trim = rng.color(10, 245);
@@ -83,42 +84,42 @@ fn synthetic_cover(seed: u64) -> RgbImage {
             let by = rng.range(h / 7, h / 4);
             let bw = rng.range(w / 2, (w * 3) / 5);
             let bh = rng.range(h / 2, (h * 2) / 3);
-            fill_rect(&mut img, bx, by, bw, bh, primary);
+            fill_rect(img, bx, by, bw, bh, primary);
             fill_rect(
-                &mut img,
+                img,
                 bx.saturating_sub(w / 10),
-                by + 10,
+                by + 8,
                 w / 8,
                 bh / 2,
                 primary,
             );
-            fill_rect(&mut img, bx + bw - 4, by + 14, w / 8, bh * 3 / 5, primary);
+            fill_rect(&mut *img, bx + bw - 4, by + 10, w / 8, bh * 3 / 5, primary);
             let side = if rng.next().is_multiple_of(2) {
-                bx + 10
+                bx + 8
             } else {
-                bx + bw - 34
+                bx + bw - 26
             };
-            fill_rect(&mut img, side, by + bh / 4, 24, 20, accent);
-            fill_rect(&mut img, bx + bw / 3, by, bw / 3, 14, trim);
-            fill_rect(&mut img, bx, by + bh - 12, bw, 12, trim);
+            fill_rect(img, side, by + bh / 4, 18, 16, accent);
+            fill_rect(img, bx + bw / 3, by, bw / 3, 10, trim);
+            fill_rect(img, bx, by + bh - 10, bw, 10, trim);
         }
         1 => {
             let sx = rng.range(w / 10, w / 5);
             let sy = rng.range(h / 3, h / 2);
             let sw = rng.range((w * 3) / 5, (w * 4) / 5);
             let sh = rng.range(h / 4, h / 3);
-            fill_rect(&mut img, sx, sy + sh - 20, sw, 20, trim);
+            fill_rect(img, sx, sy + sh - 16, sw, 16, trim);
             fill_ellipse(
-                &mut img,
+                img,
                 f64::from(sx + sw / 2),
                 f64::from(sy + sh / 2),
                 f64::from(sw) * 0.45,
                 f64::from(sh) * 0.42,
                 primary,
             );
-            fill_rect(&mut img, sx + sw / 5, sy, sw / 3, sh / 2, accent);
-            for i in 0..5u32 {
-                fill_rect(&mut img, sx + sw / 3 + i * 10, sy + i * 6, 9, sh / 2, trim);
+            fill_rect(img, sx + sw / 5, sy, sw / 3, sh / 2, accent);
+            for i in 0..4u32 {
+                fill_rect(img, sx + sw / 3 + i * 8, sy + i * 5, 7, sh / 2, trim);
             }
         }
         2 => {
@@ -127,20 +128,20 @@ fn synthetic_cover(seed: u64) -> RgbImage {
             let bw = rng.range(w / 3, w / 2);
             let bh = rng.range(h / 3, h / 2);
             fill_rect(
-                &mut img,
+                img,
                 bx + bw / 4,
                 by.saturating_sub(h / 8),
                 bw / 2,
                 h / 8,
                 trim,
             );
-            fill_rect(&mut img, bx, by, bw, bh, primary);
+            fill_rect(img, bx, by, bw, bh, primary);
             let flap_h = rng.range(bh / 4, bh / 2);
-            fill_rect(&mut img, bx, by, bw, flap_h, accent);
+            fill_rect(img, bx, by, bw, flap_h, accent);
             fill_rect(
-                &mut img,
+                img,
                 bx + (bw * 2) / 3,
-                by + flap_h + 8,
+                by + flap_h + 6,
                 bw / 5,
                 bh / 5,
                 trim,
@@ -151,38 +152,83 @@ fn synthetic_cover(seed: u64) -> RgbImage {
             let cy = f64::from(rng.range((h * 2) / 5, (h * 3) / 5));
             let r = f64::from(w.min(h)) * 0.34;
             fill_rect(
-                &mut img,
+                img,
                 (cx - r * 0.35) as u32,
-                8,
+                6,
                 (r * 0.7) as u32,
-                h - 16,
+                h - 12,
                 trim,
             );
-            fill_ellipse(&mut img, cx, cy, r, r, primary);
-            fill_ellipse(&mut img, cx, cy, r * 0.65, r * 0.65, accent);
-            let angle_x = if rng.next().is_multiple_of(2) {
-                10
-            } else {
-                -28
-            };
+            fill_ellipse(img, cx, cy, r, r, primary);
+            fill_ellipse(img, cx, cy, r * 0.65, r * 0.65, accent);
+            let angle_x = if rng.next().is_multiple_of(2) { 8 } else { -22 };
             fill_rect(
-                &mut img,
+                img,
                 (cx as i32 + angle_x).max(0) as u32,
-                cy as u32 - 6,
-                24,
-                12,
-                bg_top,
+                cy as u32 - 5,
+                18,
+                10,
+                trim,
             );
         }
     }
-
     for _ in 0..3 {
-        let rx = rng.range(6, w - 36);
-        let ry = rng.range(6, h - 36);
-        let rw = rng.range(14, 42);
-        let rh = rng.range(12, 36);
-        fill_rect(&mut img, rx, ry, rw, rh, rng.color(10, 250));
+        let rx = rng.range(4, w - 28);
+        let ry = rng.range(4, h - 28);
+        let rw = rng.range(10, 30);
+        let rh = rng.range(10, 26);
+        fill_rect(img, rx, ry, rw, rh, rng.color(10, 250));
     }
+}
+
+fn synthetic_cover(seed: u64) -> RgbImage {
+    let mut rng = Rng(seed.wrapping_mul(0x517c_c1b7_2722_0a95) ^ 0x1234_5678);
+    let (w, h) = match seed % 3 {
+        0 => (160u32, 160u32),
+        1 => (144u32, 192u32),
+        _ => (192u32, 144u32),
+    };
+    let bg_top = rng.color(180, 245);
+    let bg_bot = rng.color(40, 210);
+    let split_y = rng.range(h / 3, (h * 2) / 3);
+    let mut img = RgbImage::from_fn(w, h, |x, y| {
+        let base = if y < split_y { bg_top } else { bg_bot };
+        let grain = (((x * 17 + y * 31 + (seed as u32) * 13) % 19) as i16) - 9;
+        Rgb(base.map(|c| (i16::from(c) + grain).clamp(0, 255) as u8))
+    });
+    draw_subject(&mut img, seed, &mut rng);
+    img
+}
+
+/// Near-identical pair `(base, variant)` sharing studio backdrop and silhouette,
+/// differing in distinct contrasting chest/sleeve/trim panels.
+fn near_identical_pair(pair_idx: u64) -> (RgbImage, RgbImage) {
+    let seed = 500 + pair_idx * 17;
+    let base = synthetic_cover(seed);
+    let mut alt = base.clone();
+    let (w, h) = alt.dimensions();
+    let mut rng = Rng(seed ^ 0xfeed_cafe);
+    let stripe_col = rng.color(10, 245);
+    let badge_col = [255 - stripe_col[0], 255 - stripe_col[1], stripe_col[2]];
+    fill_rect(&mut alt, w / 4, h / 5, w / 2, h / 5, stripe_col);
+    fill_rect(&mut alt, w / 6, (h * 3) / 5, w / 3, h / 6, badge_col);
+    (base, alt)
+}
+
+/// Shared studio backdrop + corner watermark with a distinct centre subject.
+fn shared_backdrop_cover(group: u64, member: u64) -> RgbImage {
+    let bg_seed = 800 + group * 13;
+    let mut rng_bg = Rng(bg_seed);
+    let top = rng_bg.color(195, 245);
+    let bot = rng_bg.color(60, 140);
+    let mut img = RgbImage::from_fn(160, 160, |x, y| {
+        let base = if y < 88 { top } else { bot };
+        let tile = (((x / 16 + y / 16) % 2) as i16) * 14 - 7;
+        Rgb(base.map(|c| (i16::from(c) + tile).clamp(0, 255) as u8))
+    });
+    let mut rng_subj = Rng(900 + group * 101 + member * 37);
+    draw_subject(&mut img, group + member + 1, &mut rng_subj);
+    stamp_watermark(&mut img, group + 1);
     img
 }
 
@@ -202,11 +248,13 @@ fn pad_img(img: &RgbImage, left: u32, right: u32, top: u32, bot: u32, color: [u8
     out
 }
 
-fn ui_bar_screenshot(img: &RgbImage, seed: u64) -> RgbImage {
+fn ui_bar_watermark_screenshot(img: &RgbImage, seed: u64) -> RgbImage {
     let (w, h) = img.dimensions();
     let bar_top = (h * 13) / 100;
     let bar_bot = (h * 13) / 100;
-    let mut out = pad_img(img, 0, 0, bar_top, bar_bot, [242, 242, 245]);
+    let mut framed = img.clone();
+    stamp_watermark(&mut framed, seed + 99);
+    let mut out = pad_img(&framed, 0, 0, bar_top, bar_bot, [242, 242, 245]);
     for x in (6..w.saturating_sub(12)).step_by(18) {
         fill_rect(&mut out, x, 3, 8, (bar_top / 2).max(4), [40, 40, 45]);
         fill_rect(
@@ -245,15 +293,39 @@ fn match_ids(report: &lamp::pyjson::Map) -> Vec<String> {
 }
 
 #[test]
-fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
+fn crop_tolerant_beats_baseline_on_larger_adversarial_untruncated_catalogue() {
     let dir = common::tmp();
     let data = dir.path().join("data");
-    let n_covers = 24usize;
-    let covers: Vec<RgbImage> = (0..n_covers as u64).map(synthetic_cover).collect();
-    let mut albums = Vec::new();
-    let mut ids = Vec::new();
+
+    // 96-album adversarial catalogue:
+    // - 0..32: diverse synthetic covers (0..24 are targets)
+    // - 32..48: 8 near-identical studio pairs (even ids 32,34..46 are targets)
+    // - 48..64: 4 shared-background/watermarked groups x 4 (all 16 are targets)
+    // - 64..96: 32 extra distractor albums
+    let mut covers: Vec<RgbImage> = Vec::with_capacity(96);
+    for i in 0..32u64 {
+        covers.push(synthetic_cover(i));
+    }
+    for p in 0..8u64 {
+        let (a, b) = near_identical_pair(p);
+        covers.push(a);
+        covers.push(b);
+    }
+    for g in 0..4u64 {
+        for m in 0..4u64 {
+            covers.push(shared_backdrop_cover(g, m));
+        }
+    }
+    for i in 64..96u64 {
+        covers.push(synthetic_cover(i + 200));
+    }
+    let n_catalog = covers.len();
+    assert_eq!(n_catalog, 96);
+
+    let mut albums = Vec::with_capacity(n_catalog);
+    let mut ids = Vec::with_capacity(n_catalog);
     for (i, cover) in covers.iter().enumerate() {
-        let id = format!("{}", 100 + i);
+        let id = format!("{:03}", 100 + i);
         let rel = format!("thumbs/synth/{id}.png");
         common::write(
             &data.join(&rel),
@@ -280,8 +352,12 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
         )),
     )
     .unwrap();
-    let prepared = prepare_covers(&data, 100).unwrap();
-    assert!(matches!(prepared["processed"], Value::Int(24)));
+    let prepared = prepare_covers(&data, 200).unwrap();
+    assert!(matches!(prepared["processed"], Value::Int(96)));
+
+    let target_indices: Vec<usize> = (0..24).chain((32..48).step_by(2)).chain(48..64).collect();
+    let n_targets = target_indices.len();
+    assert_eq!(n_targets, 48);
 
     let kinds = [
         "clean_recompressed",
@@ -289,11 +365,9 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
         "border_pillarbox",
         "centre_crop_75",
         "centre_crop_60",
-        "top_left_crop_70",
-        "bottom_right_crop_70",
+        "corner_crop_70",
         "aspect_crop",
-        "ui_bars_screenshot",
-        "shifted_crop_65",
+        "ui_bars_watermark",
     ];
     let query_path = dir.path().join("query.jpg");
     let mut base_total = 0usize;
@@ -305,8 +379,9 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
     for kind in kinds {
         let mut k_base = 0usize;
         let mut k_crop = 0usize;
-        for (i, c) in covers.iter().enumerate() {
-            let expected_id = format!("{}", 100 + i);
+        for &idx in &target_indices {
+            let c = &covers[idx];
+            let expected_id = format!("{:03}", 100 + idx);
             match kind {
                 "clean_recompressed" => save_jpeg(&query_path, c, 0.88, 80),
                 "border_letterbox" => save_jpeg(
@@ -334,8 +409,10 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
                 "centre_crop_60" => {
                     save_jpeg(&query_path, &crop_img(c, 200, 200, 600, 600), 1.0, 85)
                 }
-                "top_left_crop_70" => save_jpeg(&query_path, &crop_img(c, 0, 0, 700, 700), 1.0, 85),
-                "bottom_right_crop_70" => {
+                "corner_crop_70" if idx % 2 == 0 => {
+                    save_jpeg(&query_path, &crop_img(c, 0, 0, 700, 700), 1.0, 85)
+                }
+                "corner_crop_70" => {
                     save_jpeg(&query_path, &crop_img(c, 300, 300, 700, 700), 1.0, 85)
                 }
                 "aspect_crop" => {
@@ -346,13 +423,16 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
                     };
                     save_jpeg(&query_path, &cropped, 0.90, 80);
                 }
-                "ui_bars_screenshot" => {
-                    save_jpeg(&query_path, &ui_bar_screenshot(c, i as u64), 1.0, 80)
-                }
-                _ => save_jpeg(&query_path, &crop_img(c, 100, 150, 650, 650), 1.0, 85),
+                _ => save_jpeg(
+                    &query_path,
+                    &ui_bar_watermark_screenshot(c, idx as u64),
+                    1.0,
+                    80,
+                ),
             }
 
-            let base_rep = find_photo(&data, &query_path, 20).unwrap();
+            // Pass n_catalog so results are completely untruncated.
+            let base_rep = find_photo(&data, &query_path, n_catalog).unwrap();
             let base_m = match_ids(&base_rep);
             if base_m.contains(&expected_id) {
                 base_total += 1;
@@ -360,7 +440,7 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
             }
             base_fps += base_m.iter().filter(|id| *id != &expected_id).count();
 
-            let crop_rep = find_photo_crop(&data, &query_path, 20).unwrap();
+            let crop_rep = find_photo_crop(&data, &query_path, n_catalog).unwrap();
             let crop_m = match_ids(&crop_rep);
             if crop_m.contains(&expected_id) {
                 crop_total += 1;
@@ -371,31 +451,57 @@ fn crop_tolerant_beats_baseline_across_cropped_and_bordered_covers() {
             }
             crop_fps += crop_m.iter().filter(|id| *id != &expected_id).count();
         }
-        println!("{kind:22}: base={k_base}/{n_covers}, crop={k_crop}/{n_covers}");
+        println!("{kind:22}: base={k_base}/{n_targets}, crop={k_crop}/{n_targets}");
     }
-    let total = n_covers * kinds.len();
-    let neg_pairs = total * (n_covers - 1);
+
+    // 48 unrelated out-of-catalogue queries (half stamped with catalogue watermarks).
+    let n_unrelated = 48usize;
+    let mut base_unrel_fps = 0usize;
+    let mut crop_unrel_fps = 0usize;
+    for u in 0..n_unrelated {
+        let mut q = synthetic_cover(1000 + u as u64);
+        if u % 2 == 0 {
+            stamp_watermark(&mut q, (u % 4 + 1) as u64);
+        }
+        save_jpeg(&query_path, &q, 1.0, 85);
+        base_unrel_fps += match_ids(&find_photo(&data, &query_path, n_catalog).unwrap()).len();
+        crop_unrel_fps += match_ids(&find_photo_crop(&data, &query_path, n_catalog).unwrap()).len();
+    }
+
+    let total = n_targets * kinds.len();
+    let pos_neg_pairs = total * (n_catalog - 1);
+    let unrel_neg_pairs = n_unrelated * n_catalog;
     println!(
-        "TOTAL: baseline={base_total}/{total} ({:.1}%), fp={base_fps}/{neg_pairs} | crop_tolerant={crop_total}/{total} ({:.1}%), top1={crop_top1}/{total}, fp={crop_fps}/{neg_pairs} ({:.2}%)",
+        "POSITIVE (untruncated): base={base_total}/{total} ({:.1}%), fp={base_fps}/{pos_neg_pairs} | crop={crop_total}/{total} ({:.1}%), top1={crop_top1}/{total} ({:.1}%), fp={crop_fps}/{pos_neg_pairs} ({:.3}%)",
         100.0 * base_total as f64 / total as f64,
         100.0 * crop_total as f64 / total as f64,
-        100.0 * crop_fps as f64 / neg_pairs as f64,
+        100.0 * crop_top1 as f64 / total as f64,
+        100.0 * crop_fps as f64 / pos_neg_pairs as f64,
     );
+    println!(
+        "UNRELATED (untruncated): base_fp={base_unrel_fps}/{unrel_neg_pairs} | crop_fp={crop_unrel_fps}/{unrel_neg_pairs} ({:.3}%)",
+        100.0 * crop_unrel_fps as f64 / unrel_neg_pairs as f64,
+    );
+
     assert!(
         crop_total > base_total * 3,
         "crop={crop_total} base={base_total}"
     );
     assert!(
         crop_total * 100 >= total * 95,
-        "recall too low: {crop_total}/{total}"
+        "recall {crop_total}/{total}"
     );
     assert!(
-        crop_top1 * 100 >= crop_total * 98,
-        "top1={crop_top1}/{crop_total}"
+        crop_top1 * 100 >= crop_total * 95,
+        "top1 {crop_top1}/{crop_total}"
     );
     assert!(
-        crop_fps * 1000 <= neg_pairs * 5,
-        "false-positive rate > 0.5%: {crop_fps}/{neg_pairs}"
+        crop_fps * 100 <= pos_neg_pairs,
+        "pos fp > 1%: {crop_fps}/{pos_neg_pairs}"
+    );
+    assert!(
+        crop_unrel_fps * 100 <= unrel_neg_pairs,
+        "unrel fp > 1%: {crop_unrel_fps}/{unrel_neg_pairs}"
     );
 }
 

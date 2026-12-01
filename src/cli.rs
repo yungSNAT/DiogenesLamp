@@ -228,7 +228,8 @@ pub fn build_parser() -> Command {
                 .arg(
                     num("limit", "LIMIT")
                         .default_value("1000")
-                        .value_parser(positive_int),
+                        .value_parser(positive_int)
+                        .help("most cached covers to prepare in one run"),
                 ),
             Command::new("find-photo")
                 .about("list albums whose cover looks like an image file")
