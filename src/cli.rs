@@ -783,7 +783,21 @@ const DEMO_ALBUMS: usize = 2000;
 /// `lamp demo`: synthetic data in a new directory under the system temporary
 /// directory, never `--data`, served until Ctrl+C and then removed.
 fn cmd_demo(args: &Args) -> i32 {
-    let dir = std::env::temp_dir().join(crate::storage::temp_name("lamp-demo-", ""));
+    demo_in(args, crate::storage::temp_name("lamp-demo-", ""))
+}
+
+/// A name nobody can predict, so another user cannot claim the directory first.
+fn demo_in(args: &Args, name: crate::errors::Result<String>) -> i32 {
+    let dir = match name {
+        // The demo belongs in the shared temporary directory; its name is
+        // random and `create_dir` below refuses one that already exists.
+        // nosemgrep: rust.lang.security.temp-dir.temp-dir
+        Ok(name) => std::env::temp_dir().join(name),
+        Err(e) => {
+            out::err(&format!("error: could not choose a demo directory: {e}"));
+            return 1;
+        }
+    };
     // Bind first, so a busy port fails before anything is written.
     let Some(server) = listen(&dir, args) else {
         return 1;
@@ -936,6 +950,17 @@ pub(crate) mod tests {
         assert_eq!(input.position(), 0);
         super::wait_for_enter(true, &mut input);
         assert_eq!(input.position(), 1);
+    }
+
+    #[test]
+    fn demo_refuses_to_start_without_a_random_directory_name() {
+        let args = Args(
+            build_parser()
+                .try_get_matches_from(["lamp", "demo"])
+                .unwrap(),
+        );
+        let name = Err(crate::errors::Error::Os("No random bytes".into()));
+        assert_eq!(super::demo_in(&args, name), 1);
     }
 
     /// Runs the named unit test again in a child process whose local time is

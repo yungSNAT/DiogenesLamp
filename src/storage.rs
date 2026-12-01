@@ -26,29 +26,46 @@ pub type Shard = IndexMap<String, Map>;
 const TEMP_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
 
 /// A fresh name in `dir` like `tempfile.NamedTemporaryFile(prefix, suffix)`.
-pub fn temp_name(prefix: &str, suffix: &str) -> String {
+/// Without random bytes it fails: the name would be one anybody could predict.
+pub fn temp_name(prefix: &str, suffix: &str) -> Result<String> {
+    temp_name_from(getrandom::fill, prefix, suffix)
+}
+
+/// The source of random bytes; tests pass one that fails or repeats.
+type Fill = fn(&mut [u8]) -> std::result::Result<(), getrandom::Error>;
+
+fn temp_name_from(fill: Fill, prefix: &str, suffix: &str) -> Result<String> {
     let mut bytes = [0u8; 8];
-    let _ = getrandom::fill(&mut bytes);
+    fill(&mut bytes)
+        .map_err(|e| Error::Os(format!("No random bytes for a temporary name: {e}")))?;
     let middle: String = bytes
         .iter()
         .map(|b| TEMP_CHARS[usize::from(*b) % TEMP_CHARS.len()] as char)
         .collect();
-    format!("{prefix}{middle}{suffix}")
+    Ok(format!("{prefix}{middle}{suffix}"))
 }
 
 /// Create a new temporary file beside `dest`, as NamedTemporaryFile does.
 pub fn create_temp(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathBuf, std::fs::File)> {
+    create_temp_from(getrandom::fill, dir, prefix, suffix)
+}
+
+fn create_temp_from(
+    fill: Fill,
+    dir: &Path,
+    prefix: &str,
+    suffix: &str,
+) -> Result<(PathBuf, std::fs::File)> {
     // 100 names, as tempfile tries, before giving up.
-    (0..100)
-        .map(|_| dir.join(temp_name(prefix, suffix)))
-        .find_map(
-            |path| match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(file) => Some(Ok((path, file))),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
-                Err(e) => Some(Err(Error::Os(pyerr::os_error(&e, Call::Open, &path)))),
-            },
-        )
-        .unwrap_or_else(|| Err(Error::Os("No usable temporary file name found".into())))
+    for _ in 0..100 {
+        let path = dir.join(temp_name_from(fill, prefix, suffix)?);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::Os(pyerr::os_error(&e, Call::Open, &path))),
+        }
+    }
+    Err(Error::Os("No usable temporary file name found".into()))
 }
 
 /// Write JSON through a temporary file and a replace, so readers never see
@@ -495,4 +512,29 @@ pub fn write_pending(data_dir: &Path, runs: &Map) -> Result<()> {
             crate::obj! { "schema_version" => 1i64, "runs" => Value::Object(runs.clone()) },
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn temp_name_refuses_without_random_bytes() {
+        let name = super::temp_name_from(|_| Err(getrandom::Error::UNSUPPORTED), "lamp-demo-", "");
+        let error = name.expect_err("a name with no random bytes is predictable");
+        assert!(
+            error
+                .to_string()
+                .starts_with("No random bytes for a temporary name"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn create_temp_gives_up_when_every_name_is_taken() {
+        // Bytes that never change give the same name each time.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tmpaaaaaaaa.tmp"), "taken").unwrap();
+        let error = super::create_temp_from(|_| Ok(()), dir.path(), "tmp", ".tmp")
+            .expect_err("the only name is taken");
+        assert_eq!(error.to_string(), "No usable temporary file name found");
+    }
 }
