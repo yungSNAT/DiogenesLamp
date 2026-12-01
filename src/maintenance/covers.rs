@@ -52,6 +52,7 @@ pub fn prepare_covers(root: &Path, limit: i128) -> Result<Map> {
             if album
                 .get("cover_prepared")
                 .is_some_and(|v| pyjson::py_eq(v, &Value::Int(1)))
+                && album.contains_key("cover_crop_hash")
             {
                 continue;
             }
@@ -103,18 +104,11 @@ pub fn prepare_covers(root: &Path, limit: i128) -> Result<Map> {
     Ok(result)
 }
 
+use crate::covers::crop::{CropFingerprint, layout_hash, min_crop_distance, parse_crop_hashes};
+
 /// Most bits in which a cover's fingerprint may differ from the image's and
 /// still be suggested; the viewer's Similar covers uses the same threshold.
 const FIND_PHOTO_DISTANCE: u32 = 8;
-
-/// A fingerprint other than 16 lower-case hex digits, as the viewer reads
-/// them, or a uniform one (all 0 or all 1 bits, a blank picture), says
-/// nothing about layout.
-fn layout_hash(hash: &str) -> Option<u64> {
-    let digits = hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    let bits = u64::from_str_radix(hash, 16).ok().filter(|_| digits)?;
-    (bits != 0 && bits != u64::MAX).then_some(bits)
-}
 
 /// `lamp find-photo`: the selected albums whose cover fingerprint is within
 /// `FIND_PHOTO_DISTANCE` bits of the image's, nearest first, then by ID, at
@@ -124,9 +118,37 @@ pub fn find_photo(root: &Path, image: &Path, limit: usize) -> Result<Map> {
     nearest_covers(root, hash, &pyerr::path_str(image), limit)
 }
 
+/// `lamp find-photo --crop-tolerant`: match cropped and bordered covers using
+/// `cover_crop_hash` (and `cover_hash` for full/trimmed exact covers).
+pub fn find_photo_crop(root: &Path, image: &Path, limit: usize) -> Result<Map> {
+    let name = pyerr::path_str(image);
+    let fp = crate::covers::image_crop_fingerprint(image)
+        .map_err(|reason| Error::Value(format!("cannot fingerprint {name}: {reason}")))?;
+    nearest_crop_covers(root, fp, limit)
+}
+
 /// `find_photo` for an image sent to `lamp serve`, never written to disk.
 pub fn find_photo_bytes(root: &Path, image: Vec<u8>, limit: usize) -> Result<Map> {
     nearest_covers(root, crate::covers::bytes_hash(image), "the image", limit)
+}
+
+fn format_matches(mut matches: Vec<(u32, String, Map)>, limit: usize) -> Vec<Value> {
+    matches.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    matches.truncate(limit);
+    let field = |album: &Map, key: &str| album.get(key).cloned().unwrap_or(Value::Null);
+    matches
+        .into_iter()
+        .map(|(distance, id, album)| {
+            Value::Object(crate::obj! {
+                "id" => id,
+                "seller" => field(&album, "seller"),
+                "distance" => Value::Int(i128::from(distance)),
+                "title" => field(&album, "title"),
+                "album_url" => field(&album, "album_url"),
+                "gone_since" => field(&album, "gone_since"),
+            })
+        })
+        .collect()
 }
 
 fn nearest_covers(
@@ -156,26 +178,40 @@ fn nearest_covers(
             matches.push((distance, id_of(&album), album));
         }
     }
-    matches.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    matches.truncate(limit);
-    let field = |album: &Map, key: &str| album.get(key).cloned().unwrap_or(Value::Null);
-    let matches = matches
-        .into_iter()
-        .map(|(distance, id, album)| {
-            Value::Object(crate::obj! {
-                "id" => id,
-                "seller" => field(&album, "seller"),
-                "distance" => Value::Int(i128::from(distance)),
-                "title" => field(&album, "title"),
-                "album_url" => field(&album, "album_url"),
-                "gone_since" => field(&album, "gone_since"),
-            })
-        })
-        .collect();
     Ok(crate::obj! {
         "image_hash" => hash,
         "searched" => searched,
         "without_hash" => without_hash,
-        "matches" => Value::Array(matches),
+        "matches" => Value::Array(format_matches(matches, limit)),
+    })
+}
+
+fn nearest_crop_covers(root: &Path, fp: CropFingerprint, limit: usize) -> Result<Map> {
+    let (mut searched, mut without_hash) = (0usize, 0usize);
+    let mut matches: Vec<(u32, String, Map)> = Vec::new();
+    for album in selected_albums(root)? {
+        let cover_dhash = album
+            .get("cover_hash")
+            .and_then(|h| layout_hash(&h.py_str()));
+        let cover_crop = album
+            .get("cover_crop_hash")
+            .and_then(|h| parse_crop_hashes(&h.py_str()));
+        if cover_dhash.is_none() && cover_crop.is_none() {
+            without_hash += 1;
+            continue;
+        }
+        searched += 1;
+        if let Some(distance) =
+            min_crop_distance(&fp, cover_dhash, cover_crop.as_deref(), FIND_PHOTO_DISTANCE)
+        {
+            matches.push((distance, id_of(&album), album));
+        }
+    }
+    Ok(crate::obj! {
+        "image_hash" => fp.image_hash,
+        "image_crop_hash" => fp.crop_hash,
+        "searched" => searched,
+        "without_hash" => without_hash,
+        "matches" => Value::Array(format_matches(matches, limit)),
     })
 }

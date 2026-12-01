@@ -450,18 +450,44 @@ accuracy rate on real products.
 To start from a picture instead, such as a screenshot of a listing:
 
     lamp --data data find-photo screenshot.jpg
+    lamp --data data find-photo --crop-tolerant cropped-screenshot.jpg
 
 It prints a JSON report of the indexed albums whose cover fingerprint is
-within the same 8 bits, nearest first, up to `--limit N` of them (8 by default,
-at most 20). In the viewer `lamp serve` opens, **Find albums by photo** (under
-**More filters and saved work**) runs the same search with a limit of 20 and tags
-the matches `photo:<file name>`; the photo goes only to that local server and is
-not saved. `lamp serve` listens on 127.0.0.1 only, and `POST /find-photo` is its
-one route that reads a request body; it answers only the viewer's own page. It
-finds the same picture, resized, recompressed or slightly brightened; crops,
-other angles and heavy edits are missed. The image is read under the cover
-limits (JPEG, PNG or WebP, at most 8 MiB and 20 megapixels), and nothing is
-written or fetched.
+within 8 bits, nearest first, up to `--limit N` of them (8 by default, at most
+20). Default mode checks `cover_hash` only, finding the same picture resized,
+recompressed or slightly brightened whilst missing crops and framed
+screenshots. Pass `--crop-tolerant` to check the second multi-window 2D-DCT
+fingerprint (`cover_crop_hash`, within 6 bits after trimming paired outer
+borders) alongside `cover_hash`:
+
+    {
+      "image_hash": "c26d6d6d3131310d",
+      "image_crop_hash": "45683b333ac5c569... (30 x 16 hex chars)",
+      "searched": 1,
+      "without_hash": 0,
+      "matches": [
+        {
+          "id": "10",
+          "seller": "repo",
+          "distance": 0,
+          "title": "Viewer demo",
+          "album_url": "https://repo.x.yupoo.com/albums/10",
+          "gone_since": null
+        }
+      ]
+    }
+
+`scrape` and `prepare-covers` store `cover_crop_hash` alongside `cover_hash`;
+re-run `lamp prepare-covers` once to backfill an existing catalogue (`--crop-tolerant`
+still matches bordered screenshots against `cover_hash` before backfill). Images
+smaller than 16×16 pixels (for `--crop-tolerant`) or single-colour pictures are
+refused. In the viewer `lamp serve` opens, **Find albums by photo** (under
+**More filters and saved work**) runs the default 8-bit search with a limit of
+20 and tags the matches `photo:<file name>`; the photo goes only to that local
+server and is not saved. `lamp serve` listens on 127.0.0.1 only, and
+`POST /find-photo` is its one route that reads a request body; it answers only
+the viewer's own page. The image is read under the cover limits (JPEG, PNG or
+WebP, at most 8 MiB and 20 megapixels), and nothing is written or fetched.
 
 ## Politeness and scope
 

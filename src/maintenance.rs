@@ -17,7 +17,7 @@ use crate::storage::atomic_write_json;
 mod covers;
 mod export;
 mod snapshot;
-pub use covers::{find_photo, find_photo_bytes, prepare_covers};
+pub use covers::{find_photo, find_photo_bytes, find_photo_crop, prepare_covers};
 pub use export::{EXPORT_COLUMNS, Site, export_csv, export_rows, export_site, run_rows};
 use snapshot::snapshot_inner;
 pub use snapshot::{restore, snapshot};

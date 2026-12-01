@@ -194,6 +194,7 @@ pub fn merge_album(old: Option<&Map>, new: &Map, run_ts: &str) -> Map {
         for key in [
             "thumb_version",
             "cover_hash",
+            "cover_crop_hash",
             "cover_prepared",
             "list_photo_count",
         ] {

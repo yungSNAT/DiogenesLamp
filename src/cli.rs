@@ -238,6 +238,10 @@ pub fn build_parser() -> Command {
                         .default_value("8")
                         .value_parser(match_limit)
                         .help("most albums to list, 1 to 20"),
+                )
+                .arg(
+                    flag("crop-tolerant")
+                        .help("also match cropped and bordered covers using the crop fingerprint"),
                 ),
             export,
             Command::new("completions")
@@ -715,7 +719,12 @@ fn maintenance(command: &str, args: &Args) -> Result<i32, Error> {
         }
         "find-photo" => {
             let limit = usize::try_from(args.int("limit")).unwrap_or(8);
-            let report = crate::maintenance::find_photo(&data, &args.path("image"), limit)?;
+            let image = args.path("image");
+            let report = if args.flag("crop-tolerant") {
+                crate::maintenance::find_photo_crop(&data, &image, limit)?
+            } else {
+                crate::maintenance::find_photo(&data, &image, limit)?
+            };
             out::out(&pyjson::dumps(&report.into(), Style::Indent(2))).map_err(out::os_error)?;
         }
         "restore" => {

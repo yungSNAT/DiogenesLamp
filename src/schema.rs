@@ -446,6 +446,7 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
             "updated_at",
             "thumb_version",
             "cover_hash",
+            "cover_crop_hash",
         ] {
             if a.get(field).is_some_and(|v| !matches!(v, Value::Str(_))) {
                 return value(format!("album {field} must be text"));
