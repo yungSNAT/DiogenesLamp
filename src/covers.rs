@@ -14,6 +14,8 @@ use crate::errors::{Error, Result};
 use crate::pyerr::{self, Call};
 use crate::pyjson::Map;
 
+pub mod crop;
+
 pub const COVER_EDGE: u32 = 640;
 const MAX_EDGE: u32 = 8192;
 const MAX_PIXELS: u64 = 20_000_000;
@@ -295,7 +297,8 @@ fn resize_luma(w: usize, h: usize, pixels: &[u8], out_w: usize, out_h: usize) ->
     out
 }
 
-/// thumb_version (content digest) and cover_hash (difference hash).
+/// thumb_version (content digest), cover_hash (difference hash) and
+/// cover_crop_hash (crop-tolerant multi-window perceptual hash).
 pub fn cover_facts(path: &Path) -> Map {
     let mut result = Map::new();
     let Ok(meta) = std::fs::metadata(path) else {
@@ -315,6 +318,7 @@ pub fn cover_facts(path: &Path) -> Map {
         .to_string();
     result.insert("thumb_version".into(), version.into());
     result.insert("cover_hash".into(), "".into());
+    result.insert("cover_crop_hash".into(), "".into());
     let Ok(opened) = open(path) else {
         return result;
     };
@@ -324,15 +328,21 @@ pub fn cover_facts(path: &Path) -> Map {
     let Ok(image) = opened.decode() else {
         return result;
     };
-    result.insert("cover_hash".into(), difference_hash(&opened, &image).into());
+    let (w, h, luma) = crop::luma_buffer(&opened, &image);
+    result.insert(
+        "cover_hash".into(),
+        difference_hash_luma(w, h, &luma).into(),
+    );
+    result.insert(
+        "cover_crop_hash".into(),
+        crop::crop_hash_luma(w, h, &luma).into(),
+    );
     result
 }
 
-/// The 64-bit difference hash of a decoded image, as 16 hex digits.
-fn difference_hash(opened: &Opened, image: &DynamicImage) -> String {
-    let (w, h, luma) = to_luma(image);
-    let (w, h, luma) = orient_luma(w, h, luma, opened.orientation);
-    let pixels = resize_luma(w as usize, h as usize, &luma, 9, 8);
+/// The 64-bit difference hash of an oriented luma buffer, as 16 hex digits.
+fn difference_hash_luma(w: usize, h: usize, luma: &[u8]) -> String {
+    let pixels = resize_luma(w, h, luma, 9, 8);
     let mut bits: u64 = 0;
     for row in 0..8 {
         for col in 0..8 {
@@ -342,9 +352,22 @@ fn difference_hash(opened: &Opened, image: &DynamicImage) -> String {
     format!("{bits:016x}")
 }
 
-/// A user's image fingerprinted as `cover_facts` fingerprints a cover, under
-/// the same limits, or why it cannot be.
-pub fn image_hash(path: &Path) -> std::result::Result<String, String> {
+fn difference_hash_sub(
+    w: usize,
+    luma: &[u8],
+    x0: usize,
+    y0: usize,
+    cw: usize,
+    ch: usize,
+) -> String {
+    let mut sub = Vec::with_capacity(cw * ch);
+    for y in y0..y0 + ch {
+        sub.extend_from_slice(&luma[y * w + x0..y * w + x0 + cw]);
+    }
+    difference_hash_luma(cw, ch, &sub)
+}
+
+fn open_checked(path: &Path) -> std::result::Result<Opened, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("not a file".into());
@@ -352,16 +375,10 @@ pub fn image_hash(path: &Path) -> std::result::Result<String, String> {
     if meta.len() > crate::http::MAX_IMAGE_BYTES {
         return Err("larger than 8 MiB".into());
     }
-    fingerprint(&open(path).map_err(|e| e.to_string())?)
+    open(path).map_err(|e| e.to_string())
 }
 
-/// `image_hash` for an image held in memory, such as one sent to `lamp
-/// serve`; the caller keeps it within `MAX_IMAGE_BYTES`.
-pub fn bytes_hash(data: Vec<u8>) -> std::result::Result<String, String> {
-    fingerprint(&identify(data).ok_or("cannot identify image file")?)
-}
-
-fn fingerprint(opened: &Opened) -> std::result::Result<String, String> {
+fn decode_luma(opened: &Opened) -> std::result::Result<(usize, usize, Vec<u8>), String> {
     if !opened.supported() {
         let name = opened.format.extensions_str().first().copied();
         return Err(format!(
@@ -373,7 +390,40 @@ fn fingerprint(opened: &Opened) -> std::result::Result<String, String> {
         return Err("over 20 megapixels or 8192 pixels on an edge".into());
     }
     let image = opened.decode()?;
-    Ok(difference_hash(opened, &image))
+    Ok(crop::luma_buffer(opened, &image))
+}
+
+/// A user's image fingerprinted as `cover_facts` fingerprints a cover, under
+/// the same limits, or why it cannot be.
+pub fn image_hash(path: &Path) -> std::result::Result<String, String> {
+    let (w, h, luma) = open_checked(path).and_then(|o| decode_luma(&o))?;
+    Ok(difference_hash_luma(w, h, &luma))
+}
+
+/// `image_hash` for an image held in memory, such as one sent to `lamp
+/// serve`; the caller keeps it within `MAX_IMAGE_BYTES`.
+pub fn bytes_hash(data: Vec<u8>) -> std::result::Result<String, String> {
+    let opened = identify(data).ok_or("cannot identify image file")?;
+    let (w, h, luma) = decode_luma(&opened)?;
+    Ok(difference_hash_luma(w, h, &luma))
+}
+
+/// A user's image fingerprinted for `lamp find-photo --crop-tolerant`,
+/// enforcing the minimum crop dimensions.
+pub fn image_crop_fingerprint(path: &Path) -> std::result::Result<crop::CropFingerprint, String> {
+    let (w, h, luma) = open_checked(path).and_then(|o| decode_luma(&o))?;
+    if w < crop::MIN_CROP_EDGE as usize || h < crop::MIN_CROP_EDGE as usize {
+        return Err(format!(
+            "smaller than {}x{} pixels for crop matching",
+            crop::MIN_CROP_EDGE,
+            crop::MIN_CROP_EDGE
+        ));
+    }
+    let full_dhash = difference_hash_luma(w, h, &luma);
+    let (bx, by, bw, bh) = crop::trim_borders(w, h, &luma);
+    let trimmed_dhash =
+        ((bx, by, bw, bh) != (0, 0, w, h)).then(|| difference_hash_sub(w, &luma, bx, by, bw, bh));
+    crop::fingerprint_luma(w, h, &luma, full_dhash, trimmed_dhash)
 }
 
 /// `Image.thumbnail` target size: fit within the box, keep the aspect ratio.

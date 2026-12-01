@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `lamp find-photo --crop-tolerant` searches a second multi-window 2D-DCT fingerprint (`cover_crop_hash`) with paired border trimming alongside `cover_hash` to match cropped, letterboxed and screenshot-framed covers whilst keeping default `find-photo` exact/near matching unchanged. `lamp scrape` and `lamp prepare-covers` populate `cover_crop_hash` and backfill older catalogues when `prepare-covers` runs.
 - `lamp demo` refuses to start, and atomic writes fail, when the system gives no random bytes for a temporary name, instead of using a name anybody could predict under the shared temporary directory.
 - The viewer's **Find albums by photo** sends a JPEG, PNG or WebP photo to `lamp serve`, which runs `lamp find-photo`'s search on it in memory and tags the matching loaded albums `photo:<file name>`. `POST /find-photo` answers only the viewer's own origin and checks the type and a length of at most 8 MiB before reading the photo.
 - A failed photo search no longer leaves 'Searching for covers like the photo.' on screen, a new search hides the last search's error unless it was 'Storage write failed.' (another action shows the same text, so that warning stays), and a search answered after a newer one began keeps the newer photo's name in the file control.
