@@ -21,7 +21,9 @@ pub const CROP_HASH_HEX_LEN: usize = CROP_WINDOW_COUNT * 16;
 /// Maximum Hamming distance for matching a 63-bit AC pHash window.
 pub const CROP_HASH_DISTANCE: u32 = 6;
 
-const WINDOWS: [(usize, usize, usize, usize); 28] = [
+type WindowSpec = (usize, usize, usize, usize);
+
+const WINDOWS: [WindowSpec; 28] = [
     // 5 at 75% (centre + 4 corners)
     (125, 125, 750, 750),
     (0, 0, 750, 750),
@@ -57,7 +59,7 @@ const WINDOWS: [(usize, usize, usize, usize); 28] = [
 
 /// Query-side inset windows to bridge arbitrary crop scales (60%..90%)
 /// against the cover's 55% and 75% grids without extra stored hashes.
-const BRIDGE_WINDOWS: [(usize, usize, usize, usize); 11] = [
+const BRIDGE_WINDOWS: [WindowSpec; 11] = [
     (0, 0, 800, 800),
     (200, 0, 800, 800),
     (0, 200, 800, 800),
@@ -291,32 +293,44 @@ fn phash_sat(sat: &Sat, x0: usize, y0: usize, cw: usize, ch: usize) -> u64 {
     bits
 }
 
-fn map_windows(
-    sat: &Sat,
+struct WindowFrame {
+    sat: Sat,
     w: usize,
     h: usize,
-    bounds: (usize, usize, usize, usize),
-    specs: &[(usize, usize, usize, usize)],
-) -> Vec<u64> {
-    let (bx, by, bw, bh) = bounds;
+    bounds: WindowSpec,
+}
+
+impl WindowFrame {
+    fn new(w: usize, h: usize, luma: &[u8]) -> Self {
+        Self {
+            sat: Sat::new(w, h, luma),
+            w,
+            h,
+            bounds: trim_borders(w, h, luma),
+        }
+    }
+}
+
+fn map_windows(frame: &WindowFrame, specs: &[WindowSpec]) -> Vec<u64> {
+    let (bx, by, bw, bh) = frame.bounds;
     specs
         .iter()
         .map(|&(xp, yp, wp, hp)| {
             let x0 = bx + (bw * xp) / 1000;
             let y0 = by + (bh * yp) / 1000;
-            let cw = ((bw * wp) / 1000).max(1).min(w - x0);
-            let ch = ((bh * hp) / 1000).max(1).min(h - y0);
-            phash_sat(sat, x0, y0, cw, ch)
+            let cw = ((bw * wp) / 1000).max(1).min(frame.w - x0);
+            let ch = ((bh * hp) / 1000).max(1).min(frame.h - y0);
+            phash_sat(&frame.sat, x0, y0, cw, ch)
         })
         .collect()
 }
 
-fn window_hashes(sat: &Sat, w: usize, h: usize, trimmed: (usize, usize, usize, usize)) -> Vec<u64> {
-    let (bx, by, bw, bh) = trimmed;
+fn window_hashes(frame: &WindowFrame) -> Vec<u64> {
+    let (bx, by, bw, bh) = frame.bounds;
     let mut out = Vec::with_capacity(CROP_WINDOW_COUNT);
-    out.push(phash_sat(sat, 0, 0, w, h));
-    out.push(phash_sat(sat, bx, by, bw, bh));
-    out.extend(map_windows(sat, w, h, trimmed, &WINDOWS));
+    out.push(phash_sat(&frame.sat, 0, 0, frame.w, frame.h));
+    out.push(phash_sat(&frame.sat, bx, by, bw, bh));
+    out.extend(map_windows(frame, &WINDOWS));
     out
 }
 
@@ -335,9 +349,8 @@ pub(crate) fn crop_hash_luma(w: usize, h: usize, luma: &[u8]) -> String {
     if w < MIN_CROP_EDGE as usize || h < MIN_CROP_EDGE as usize {
         return String::new();
     }
-    let sat = Sat::new(w, h, luma);
-    let trimmed = trim_borders(w, h, luma);
-    let hashes = window_hashes(&sat, w, h, trimmed);
+    let frame = WindowFrame::new(w, h, luma);
+    let hashes = window_hashes(&frame);
     if !hashes.iter().any(|&h| layout_hash_u64(h).is_some()) {
         return String::new();
     }
@@ -352,10 +365,9 @@ pub(crate) fn fingerprint_luma(
     full_dhash: String,
     trimmed_dhash: Option<String>,
 ) -> std::result::Result<CropFingerprint, String> {
-    let sat = Sat::new(w, h, luma);
-    let trimmed = trim_borders(w, h, luma);
-    let query_windows = window_hashes(&sat, w, h, trimmed);
-    let query_bridge = map_windows(&sat, w, h, trimmed, &BRIDGE_WINDOWS);
+    let frame = WindowFrame::new(w, h, luma);
+    let query_windows = window_hashes(&frame);
+    let query_bridge = map_windows(&frame, &BRIDGE_WINDOWS);
     let full_dhash_bits = layout_hash(&full_dhash);
     let trimmed_dhash_bits = trimmed_dhash
         .as_deref()
