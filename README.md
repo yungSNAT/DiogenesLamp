@@ -467,7 +467,9 @@ screenshots. Pass `--crop-tolerant` to also compare the 480-hex-character
 multi-window integer 2D-DCT fingerprint (`cover_crop_hash`, within 8 bits after
 trimming paired outer borders; measured on synthetic variants of 62 real public
 covers, where 84% of the 10% crops matched their cover and no variant matched a
-different one, not on photographs taken by people), ranking
+different one; weak spots were covers on a textured background (26%), a 5 degree
+rotation (62%) and a 20% crop off one edge (63%); not photographs taken by
+people), ranking
 full-image matches ahead of whole-image crop matches ahead of partial-window
 matches (`without_hash` counts albums missing both usable `cover_hash` and
 `cover_crop_hash` fingerprints):
