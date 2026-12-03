@@ -39,10 +39,9 @@ and Intel) and Windows (x86_64 and arm64), with a `SHA256SUMS` file and signed
 build provenance. Check the release's asset list for the platforms covered by
 that version.
 
-The commands below use the version prepared in this branch. If its tag has
-yet to be published, use the
-[latest published release](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
-or install [from source](#from-source) if it has no asset for your platform.
+The commands below install v0.1.3, the
+[latest release](https://github.com/yungSNAT/DiogenesLamp/releases/latest).
+Install [from source](#from-source) if it has no asset for your platform.
 
 ### Download
 
@@ -126,7 +125,7 @@ explains these checks and what they prove.
 With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), you can
 fetch the prebuilt release executable directly:
 
-    cargo binstall diogenes-lamp
+    cargo binstall --git https://github.com/yungSNAT/DiogenesLamp diogenes-lamp
 
 ### From source
 
@@ -526,16 +525,14 @@ DiogenesLamp suits you if you already know the sellers you follow and want
 their whole catalogues on one page on your own machine. Other tools fit other
 needs:
 
-- **Search sellers you have not collected, with nothing to install:**
-  [Yupa](https://joinyupa.com/en) is a hosted search across Yupoo stores
-  (220 stores on its home page on 8 November 2026), with sizes, prices in
-  euros and a delivered-price calculator.
+- **Search sellers you have not collected, with nothing to install:** a
+  comparable hosted search across Yupoo stores, with sizes, prices in euros and
+  a delivered-price calculator.
 - **Search by a photo of a different shot, or Taobao, 1688 and Weidian as well
   as Yupoo:**
-  [OpenClothingSearch](https://github.com/SergeSerb2/OpenClothingSearch) runs
-  locally, ranks listings by how closely their photos match and translates
-  titles. It needs uv, Node.js and Chrome, and uses an AI provider you connect
-  for its photo checks and translation.
+  a comparable local tool ranks listings by how closely their photos match and
+  translates titles. It needs uv, Node.js and Chrome, and uses an AI provider
+  you connect for its photo checks and translation.
 
 ## Development
 
