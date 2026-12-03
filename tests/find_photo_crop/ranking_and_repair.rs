@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, Rgb, RgbImage};
-use lamp::covers::crop::{CROP_HASH_HEX_LEN, CROP_WINDOW_COUNT, min_crop_score, parse_crop_hashes};
+use lamp::covers::crop::{
+    CROP_HASH_DISTANCE, CROP_HASH_HEX_LEN, CROP_WINDOW_COUNT, min_crop_score, parse_crop_hashes,
+};
 use lamp::covers::{cover_facts, image_crop_fingerprint, image_hash};
 use lamp::maintenance::prepare_covers;
 use lamp::pyjson::Value;
@@ -292,4 +294,38 @@ fn prepare_covers_repairs_malformed_non_empty_crop_hash_and_keeps_empty() {
         out.contains("most cached covers to prepare in one run"),
         "{out}"
     );
+}
+
+#[test]
+fn crop_threshold_is_the_measured_8_bits_and_light_crops_match() {
+    assert_eq!(CROP_HASH_DISTANCE, 8);
+    let dir = common::tmp();
+    let full = macro_cover(160, 160);
+    let path = dir.path().join("full.png");
+    save_png(&path, &full);
+    let cover = parse_crop_hashes(&cover_facts(&path)["cover_crop_hash"].py_str()).unwrap();
+
+    // One window differing by exactly 8 bits matches; 9 bits does not.
+    let probe = |bits: u32| {
+        let mut wins = vec![None; CROP_WINDOW_COUNT];
+        wins[0] = cover[0].map(|w| w ^ ((1u64 << bits) - 1));
+        let fp = image_crop_fingerprint(&path).unwrap();
+        min_crop_score(&fp, None, Some(&wins), 8).map(|s| s.distance)
+    };
+    assert_eq!(probe(8), Some(8));
+    assert_eq!(probe(9), None);
+
+    // 10% off the right edge and 5% off every edge still find the cover.
+    for (name, x, y, w, h) in [("edge", 0, 0, 144, 160), ("all", 8, 8, 144, 144)] {
+        let query = dir.path().join(format!("{name}.png"));
+        save_png(
+            &query,
+            &image::imageops::crop_imm(&full, x, y, w, h).to_image(),
+        );
+        let fp = image_crop_fingerprint(&query).unwrap();
+        assert!(
+            min_crop_score(&fp, None, Some(&cover), 8).is_some(),
+            "{name}"
+        );
+    }
 }
