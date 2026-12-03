@@ -448,8 +448,11 @@ hashes after a scrape or cover preparation. It returns up to 8 suggestions withi
 8 bit differences, scans at most 100,000 loaded albums, skips uniform hashes and
 supports dismissal. It never merges identities or affects duplicate filtering.
 Shared photography can produce false positives; crops and different angles can
-be missed. The threshold has synthetic regression coverage, not a measured
-accuracy rate on real products.
+be missed. The 8-bit threshold was measured once on synthetic variants of 62
+real public covers: no variant matched a different cover, and resized,
+recompressed and brightened copies all matched, but most cropped, rotated or
+framed copies did not (35% of all 1,736 variants matched). That is not an
+accuracy rate for photographs taken by people.
 
 To start from a picture instead, such as a screenshot of a listing:
 
@@ -461,8 +464,12 @@ within 8 bits, nearest first, up to `--limit N` of them (8 by default, at most
 20). Default mode checks `cover_hash` only, finding the same picture resized,
 recompressed or slightly brightened whilst missing crops and framed
 screenshots. Pass `--crop-tolerant` to also compare the 480-hex-character
-multi-window integer 2D-DCT fingerprint (`cover_crop_hash`, using a heuristic,
-provisional 6-bit threshold after trimming paired outer borders), ranking
+multi-window integer 2D-DCT fingerprint (`cover_crop_hash`, within 8 bits after
+trimming paired outer borders; measured on synthetic variants of 62 real public
+covers, where 84% of the 10% crops matched their cover and no variant matched a
+different one; weak spots were covers on a textured background (26%), a 5 degree
+rotation (62%) and a 20% crop off one edge (63%); not photographs taken by
+people), ranking
 full-image matches ahead of whole-image crop matches ahead of partial-window
 matches (`without_hash` counts albums missing both usable `cover_hash` and
 `cover_crop_hash` fingerprints):
