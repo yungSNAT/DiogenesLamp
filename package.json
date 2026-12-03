@@ -7,7 +7,7 @@
     "bench:browser": "cargo build --release --bins --examples && cargo run --release --quiet --example browser_catalogue -- --benchmark"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "typescript": "7.0.2"
   }
 }
