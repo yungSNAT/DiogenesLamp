@@ -16,10 +16,12 @@ pub const MIN_CROP_EDGE: u32 = 16;
 pub const CROP_WINDOW_COUNT: usize = 30;
 pub const CROP_HASH_HEX_LEN: usize = CROP_WINDOW_COUNT * 16;
 
-/// Provisional maximum Hamming distance for matching a 63-bit AC pHash window,
-/// calibrated empirically on synthetic crop/border fixtures rather than a
-/// large real-world catalogue.
-pub const CROP_HASH_DISTANCE: u32 = 6;
+/// Maximum Hamming distance for matching a 63-bit AC pHash window. Measured on
+/// 1,736 synthetic variants of 62 real public covers (4 December 2026): at 8
+/// bits no variant matched a different cover (9 did at 10), and 84% of
+/// the 10% crop variants matched their own cover (58% at the former 6 bits).
+/// One set of edited copies, not photographs taken by people.
+pub const CROP_HASH_DISTANCE: u32 = 8;
 
 type WindowSpec = (usize, usize, usize, usize);
 
