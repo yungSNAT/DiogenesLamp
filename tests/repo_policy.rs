@@ -140,7 +140,7 @@ jobs:
       - run: rustup toolchain install
       - uses: taiki-e/install-action@<pin>
         with:
-          tool: cargo-audit@0.22.2
+          tool: cargo-audit@0.23.0
           fallback: none
       # A vulnerability, unsound or yanked crate fails every run; an unmaintained crate
       # fails only the weekly scheduled run.
