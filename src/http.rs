@@ -26,7 +26,7 @@ pub use target::{default_resolver, host_header, normalise_url, validated_target}
 pub use transport::{Lru, MAX_AGENTS_PER_THREAD, agent_config};
 use transport::{UreqResponse, open_pinned_to};
 
-pub const USER_AGENT: &str = "DiogenesLamp/0.1 (+https://github.com/yungSNAT/diogenes-lamp)";
+pub const USER_AGENT: &str = "DiogenesLamp/0.1 (+https://github.com/yungSNAT/DiogenesLamp)";
 pub const RETRIES: u32 = 3;
 pub const MAX_REDIRECTS: u32 = 5;
 pub const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;

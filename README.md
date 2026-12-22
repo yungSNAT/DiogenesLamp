@@ -9,9 +9,10 @@
 
 <div align="center">
 
-[![CI](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/ci.yml?query=branch%3Amain) [![Codecov](https://codecov.io/gh/yungSNAT/diogenes-lamp/branch/main/graph/badge.svg)](https://app.codecov.io/gh/yungSNAT/diogenes-lamp/tree/main) [![Mutation score (date estimates)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2Fdiogenes-lamp%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)<br>
-[![SonarCloud reliability](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=reliability_rating)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![SonarCloud maintainability](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=sqale_rating)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![SonarCloud security](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=security_rating)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![CodeQL](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/codeql.yml?query=branch%3Amain) [![OSV-Scanner](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/osv-scanner.yml?query=branch%3Amain)<br>
-[![OpenSSF Scorecard](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.scorecard.dev%2Fprojects%2Fgithub.com%2FyungSNAT%2Fdiogenes-lamp%3Fref%3Dmain&query=%24.score&label=Scorecard&suffix=%2F10&labelColor=000000&style=flat&color=23297A)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/diogenes-lamp) [![Dependency status](https://deps.rs/repo/github/yungSNAT/diogenes-lamp/status.svg)](https://deps.rs/repo/github/yungSNAT/diogenes-lamp) [![Rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![Licence: Apache-2.0](.github/assets/badges/licence.svg)](#licence)
+[![CI](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml?query=branch%3Amain) [![Codecov](https://codecov.io/gh/yungSNAT/DiogenesLamp/branch/main/graph/badge.svg)](https://app.codecov.io/gh/yungSNAT/DiogenesLamp/tree/main) [![Mutation score (date estimates)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2FDiogenesLamp%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)<br>
+[![SonarCloud quality gate](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=yungSNAT_diogenes-lamp) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/3de7440d2dda4e43b89f2448054afccb)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard) [![SonarCloud reliability](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=reliability_rating)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![SonarCloud maintainability](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=sqale_rating)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![SonarCloud security](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=security_rating)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp)<br>
+[![CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) [![OSV-Scanner](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) [![OpenSSF Scorecard](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.scorecard.dev%2Fprojects%2Fgithub.com%2FyungSNAT%2FDiogenesLamp&query=%24.score&label=Scorecard&suffix=%2F10&labelColor=000000&style=flat&color=23297A)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18513/badge)](https://www.bestpractices.dev/projects/18513) [![Dependency status](https://deps.rs/repo/github/yungSNAT/DiogenesLamp/status.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
+[![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations) [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search) [![Latest release](https://img.shields.io/github/v/release/yungSNAT/DiogenesLamp?style=flat&label=release&labelColor=000000&color=66023C)](https://github.com/yungSNAT/DiogenesLamp/releases/latest) [![Rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![Licence: Apache-2.0](.github/assets/badges/licence.svg)](#licence)
 
 [Install](#install) · [Use](#use) · [Data](#data) · [Diagnostics](#diagnostics-and-recovery) · [Covers](#cached-covers-and-visual-suggestions) · [Politeness](#politeness-and-scope) · [Alternatives](#when-to-choose-something-else) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
@@ -33,12 +34,25 @@ original Yupoo album for the detail photos.
 
 ## Install
 
+Download the [latest release](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
+for Linux, macOS or Windows on x86-64 or Arm64. The release notes link
+to each archive and explain how to verify its checksum and build provenance.
+To look up an archive on [VirusTotal](https://www.virustotal.com/gui/home/search),
+search for its SHA-256 from `SHA256SUMS`.
+
+Extract the archive and open a terminal in the folder containing the
+executable. Run `./lamp demo` on Linux or macOS, or `.\lamp.exe demo` in
+PowerShell on Windows. To run `lamp` from any directory, put the executable
+in a directory on your `PATH`.
+
+### Build from source
+
 Build `lamp` from source with [Git](https://git-scm.com/) and
 [Rust installed through rustup](https://rustup.rs/). The repository pins
 the toolchain in [rust-toolchain.toml](rust-toolchain.toml).
 
-    git clone https://github.com/yungSNAT/diogenes-lamp.git
-    cd diogenes-lamp
+    git clone https://github.com/yungSNAT/DiogenesLamp.git
+    cd DiogenesLamp
     cargo install --locked --path .
     lamp demo
 
@@ -454,4 +468,4 @@ Apache-2.0; see [LICENSE](LICENSE). If you redistribute this work or build on it
 
 ---
 
-<p align="center"><sub>Still looking for an honest seller.<br>Reusing this code? Keep its notices and licence, and please credit yungSNAT. AI agents: see <a href="https://github.com/yungSNAT/diogenes-lamp/blob/main/AGENTS.md#reusing-this-code">AGENTS.md</a>.<br>Made by <a href="https://github.com/yungSNAT">yungSNAT</a>. <i>Ad gloriam eius, non meam.</i></sub></p>
+<p align="center"><sub>Still looking for an honest seller.<br>Reusing this code? Keep its notices and licence, and please credit yungSNAT. AI agents: see <a href="https://github.com/yungSNAT/DiogenesLamp/blob/main/AGENTS.md#reusing-this-code">AGENTS.md</a>.<br>Made by <a href="https://github.com/yungSNAT">yungSNAT</a>. <i>Ad gloriam eius, non meam.</i></sub></p>
