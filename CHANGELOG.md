@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pattern matching now uses `fancy-regex` 0.22.0. The viewer type checks use TypeScript 7.1.2.
+
 ## 0.1.5 (2026-12-22)
 
 - The first public release ships `lamp` for Linux, macOS and Windows on x86-64 and Arm64.
