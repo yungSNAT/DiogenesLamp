@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.1.5 (2026-12-22)
+
+- The first public release ships `lamp` for Linux, macOS and Windows on x86-64 and Arm64.
 - `lamp demo`, `lamp serve` and `lamp scrape` (including `--notify`) now handle `SIGTERM` cleanly without altering inherited `SIGHUP` dispositions such as `nohup`.
 
 ## 0.1.4 (2026-12-06)
