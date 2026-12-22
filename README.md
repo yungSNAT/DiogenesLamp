@@ -11,10 +11,10 @@
 
 [![CI passing](.github/assets/badges/ci.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml?query=branch%3Amain) [![Codecov 100%](.github/assets/badges/codecov.svg)](https://app.codecov.io/gh/yungSNAT/DiogenesLamp/tree/main) [![Mutation score for date estimates, 23 of 23 on 13 December 2026](.github/mutation-score/badge.svg)](.github/mutation-score/report.md)<br>
 [![SonarCloud quality gate passed](.github/assets/badges/quality-gate.svg)](https://sonarcloud.io/summary/new_code?id=yungSNAT_diogenes-lamp) [![Codacy A](.github/assets/badges/codacy.svg)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard) [![reliability A](.github/assets/badges/reliability.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![maintainability A](.github/assets/badges/maintainability.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![security A](.github/assets/badges/security.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp)<br>
-[![CodeQL passing](.github/assets/badges/codeql.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) [![OSV-Scanner passing](.github/assets/badges/osv.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) [![Scorecard 7.1/10](.github/assets/badges/scorecard.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) [![OpenSSF 48% in progress](.github/assets/badges/best-practices.svg)](https://www.bestpractices.dev/projects/18513) [![dependencies 1 of 19 outdated](.github/assets/badges/dependencies.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
-[![SLSA provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations) [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search) [![release v0.1.5](.github/assets/badges/release.svg)](https://github.com/yungSNAT/DiogenesLamp/releases/latest) [![rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![licence Apache-2.0](.github/assets/badges/licence.svg)](#licence)
+[![CodeQL passing](.github/assets/badges/codeql.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) [![OSV-Scanner passing](.github/assets/badges/osv.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) [![Scorecard 7.1/10](.github/assets/badges/scorecard.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) [![OpenSSF 48% in progress](.github/assets/badges/best-practices.svg)](https://www.bestpractices.dev/projects/18513) [![dependencies up to date](.github/assets/badges/dependencies.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
+[![SLSA provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations) [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search) [![release v0.1.6](.github/assets/badges/release.svg)](https://github.com/yungSNAT/DiogenesLamp/releases/latest) [![rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![licence Apache-2.0](.github/assets/badges/licence.svg)](#licence)
 
-<sub>Results checked on 22 December 2026. Each badge links to its source.</sub>
+<sub>Results checked on 23 December 2026. Each badge links to its source.</sub>
 
 [Install](#install) · [Use](#use) · [Data](#data) · [Diagnostics](#diagnostics-and-recovery) · [Covers](#cached-covers-and-visual-suggestions) · [Politeness](#politeness-and-scope) · [Alternatives](#when-to-choose-something-else) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
@@ -46,7 +46,7 @@ original Yupoo album for the detail photos.
 <p align="center">
   <img src="docs/images/viewer.png" width="100%" alt="DiogenesLamp with search, seller, category, age and sort filters above a grid of sample albums. Each card shows a two-colour cover or the album title, plus seller and price details.">
   <br>
-  <sub>On <code>main</code>, choose Light, Dark or pure black OLED. The screenshot uses synthetic data from <code>lamp demo</code>. The v0.1.5 download uses the previous colours.</sub>
+  <sub>Choose Light, Dark or pure black OLED in the toolbar. Try all 3 themes with the sample albums in <code>lamp demo</code>.</sub>
 </p>
 
 ## Install
