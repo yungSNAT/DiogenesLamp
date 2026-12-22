@@ -15,7 +15,7 @@ use std::path::Path;
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
 use crate::isodate::Date;
-use crate::pyjson::{self, Style, Value};
+use crate::pyjson::{self, Map, Style, Value};
 
 const WORDS: [&str; 16] = [
     "alpha", "bravo", "canvas", "denim", "echo", "fleece", "grid", "hood", "indigo", "jacket",
@@ -58,8 +58,7 @@ fn has_cover(index: usize) -> bool {
 }
 
 /// Encode each two-colour swatch once. A hard edge keeps every pixel in the palette.
-fn cover_bytes(seed: usize, cache: &mut [Vec<u8>; SWATCHES.len()]) -> io::Result<&[u8]> {
-    let index = seed % SWATCHES.len();
+fn cover_bytes(index: usize, cache: &mut [Vec<u8>; SWATCHES.len()]) -> io::Result<&[u8]> {
     let bytes = &mut cache[index];
     if bytes.is_empty() {
         let top = Rgb(SWATCHES[index]);
@@ -91,7 +90,7 @@ fn today() -> Date {
 }
 
 /// One synthetic album record.
-fn album(seller: &str, j: usize, aid: &str, covered: bool, today: Date, rng: &mut Rng) -> Value {
+fn album(seller: &str, j: usize, aid: &str, today: Date, rng: &mut Rng) -> Map {
     let run_ts = RUN_TS;
     let mut words: Vec<&str> = WORDS.to_vec();
     let title: Vec<&str> = (0..3)
@@ -125,12 +124,12 @@ fn album(seller: &str, j: usize, aid: &str, covered: bool, today: Date, rng: &mu
     } else {
         json("{}")
     };
-    Value::Object(crate::obj! {
+    crate::obj! {
         "id" => aid,
         "seller" => seller,
         "title" => title.as_str(),
         "list_title" => title.as_str(),
-        "thumb" => if covered { format!("thumbs/{seller}/{aid}.png") } else { String::new() },
+        "thumb" => "",
         "album_url" => format!("https://{seller}.x.yupoo.com/albums/{aid}?uid=1"),
         "links" => links,
         "category" => ["hoodies", "tees", "shoes", ""][rng.below(4)],
@@ -144,10 +143,29 @@ fn album(seller: &str, j: usize, aid: &str, covered: bool, today: Date, rng: &mu
         "date_modified" => Date { ordinal: today.ordinal - age_days / 2 }.isoformat(),
         "first_seen" => if j.is_multiple_of(10) { run_ts } else { "2026-08-01T00:00:00+10:00" },
         "updated_at" => run_ts,
-    })
+    }
 }
 
 const RUN_TS: &str = "2026-09-26T12:00:00+10:00";
+
+/// Share each image across the interactive demo, including its cache key.
+/// Count albums with covers, as before.
+pub(crate) fn write_interactive(
+    data_dir: &Path,
+    sellers: usize,
+    albums: usize,
+) -> io::Result<usize> {
+    let mut cache = [const { Vec::new() }; SWATCHES.len()];
+    let mut shared = Vec::with_capacity(SWATCHES.len());
+    std::fs::create_dir_all(data_dir.join("thumbs"))?;
+    for i in 0..SWATCHES.len() {
+        let path = format!("thumbs/demo-{i}.png");
+        let bytes = cover_bytes(i, &mut cache)?;
+        std::fs::write(data_dir.join(&path), bytes)?;
+        shared.push((path, crate::covers::thumb_version(bytes)));
+    }
+    write_catalogue(data_dir, sellers, albums, albums, &shared)
+}
 
 /// Write `sellers` x `albums` synthetic albums under `data_dir`, with
 /// generated covers on 2 albums in every 3 among each seller's first
@@ -159,6 +177,17 @@ pub fn write(
     albums: usize,
     cover_limit: usize,
 ) -> io::Result<usize> {
+    // The browser benchmark needs distinct files and URLs per album.
+    write_catalogue(data_dir, sellers, albums, cover_limit, &[])
+}
+
+fn write_catalogue(
+    data_dir: &Path,
+    sellers: usize,
+    albums: usize,
+    cover_limit: usize,
+    shared: &[(String, String)],
+) -> io::Result<usize> {
     let mut rng = Rng(42);
     let mut cache = [const { Vec::new() }; SWATCHES.len()];
     let today = today();
@@ -167,21 +196,27 @@ pub fn write(
     let mut covers = 0;
     for i in 0..sellers {
         let seller = format!("demoseller{i}");
-        let thumb_dir = data_dir.join("thumbs").join(&seller);
-        std::fs::create_dir_all(&thumb_dir)?;
+        if shared.is_empty() {
+            std::fs::create_dir_all(data_dir.join("thumbs").join(&seller))?;
+        }
         let mut records = Vec::new();
         for j in 0..albums {
             // Globally unique ids, like real Yupoo ids.
             let aid = ((i + 1) * 10_000_000 + j).to_string();
-            let covered = has_cover(j) && j < cover_limit;
-            if covered {
-                std::fs::write(
-                    thumb_dir.join(format!("{aid}.png")),
-                    cover_bytes(i + j, &mut cache)?,
-                )?;
+            let mut record = album(&seller, j, &aid, today, &mut rng);
+            if has_cover(j) && j < cover_limit {
+                let swatch = (i + j) % SWATCHES.len();
+                if let Some((path, version)) = shared.get(swatch) {
+                    record["thumb"] = path.as_str().into();
+                    record.insert("thumb_version".into(), version.as_str().into());
+                } else {
+                    let path = format!("thumbs/{seller}/{aid}.png");
+                    std::fs::write(data_dir.join(&path), cover_bytes(swatch, &mut cache)?)?;
+                    record["thumb"] = path.into();
+                }
                 covers += 1;
             }
-            records.push(album(&seller, j, &aid, covered, today, &mut rng));
+            records.push(Value::Object(record));
         }
         // Counted as scrape and reindex count, so `doctor` agrees: gone albums are not listed.
         let listed = records

@@ -8,6 +8,8 @@ name: Release
 # release-policy refuses a tag that names another version.
 
 on:
+  # Run manually on main to package and verify every target before tagging.
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -21,6 +23,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     # A job that calls a reusable workflow accepts no timeout-minutes; every
     # job in release-binary.yml sets its own.
     permissions:
@@ -30,9 +33,10 @@ jobs:
       id-token: write # Obtain the OIDC identity required to sign attestations.
     uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@20253333217c4307e6a2d64f265a69a3627b3d30 # canaries.json current pin
     with:
+      dry-run: ${{ github.event_name == 'workflow_dispatch' }}
       artifact-stem: diogenes-lamp
       binary: lamp
-      # The job contexts branch protection requires on main.
+      # Require fresh Linux and Windows tests on the exact main commit.
       required-checks: |
         .github/workflows/ci.yml: test (ubuntu-latest)
         .github/workflows/ci.yml: test (windows-latest)

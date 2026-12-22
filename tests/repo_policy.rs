@@ -34,19 +34,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every system the release builds for, on the image release.yml's
-        # pinned release-binary.yml builds it on: the release fails unless the
-        # tests pass on each, so a gap shows here before a tag. `os` only
-        # names the check, as the image behind a -latest label moves.
+        # Only these 2 jobs produce coverage. Run both even for docs.
         include:
           - { os: ubuntu-latest, image: ubuntu-24.04 }
-          - { os: ubuntu-24.04-arm, image: ubuntu-24.04-arm }
           - { os: windows-latest, image: windows-2025 }
-          - { os: windows-11-arm, image: windows-11-arm }
-          - { os: macos-latest, image: macos-15 }
-          - { os: macos-15-intel, image: macos-15-intel }
     runs-on: ${{ matrix.image }}
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@<pin>
         with:
           persist-credentials: false
@@ -104,11 +97,72 @@ jobs:
           retention-days: 1
       - run: cargo build --locked --release
 
+  # A test reads the README, and release gates require fresh Linux and Windows
+  # results. Only reuse the other platforms after a successful main push.
+  platforms:
+    name: Check whether platform builds can be reused
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.base.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@<pin>
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the complete diff and the base workflow
+        id: base
+        if: github.event_name == 'push' || github.base_ref == 'main'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A PR checkout is the merge commit. Missing history, a different
+          # parent, a failed lookup or a non-document change means rebuild.
+          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || ! parent=$(git rev-parse HEAD^) || [[ "$BASE" != "$parent" ]]; then
+            exit 0
+          fi
+          if ! git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':(top,exclude,literal)README.md' ':(top,exclude,literal)CONTRIBUTING.md' ':(top,exclude,literal)CHANGELOG.md' \
+            ':(top,exclude,literal)DESIGN.md' ':(top,exclude,literal)PRODUCT.md' ':(top,exclude,literal)llms.txt' \
+            ':(exclude,glob)docs/**/*.md' ':(exclude,glob).github/assets/**/*.svg'; then
+            exit 0
+          fi
+          runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          if run=$(curl -fsS --max-time 20 -H "Authorization: Bearer $GH_TOKEN" \
+            "$runs?event=push&branch=main&head_sha=$BASE&per_page=1" | jq -er --arg sha "$BASE" '
+              .workflow_runs[0] | select(.head_sha == $sha and .head_branch == "main" and
+                .event == "push" and .conclusion == "success") | .html_url'); then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+            echo "Documentation only. Reused Arm64, macOS and musl tests from [$BASE]($run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  test-platform:
+    needs: platforms
+    if: needs.platforms.outputs.reuse != 'true'
+    name: test (${{ matrix.os }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, image: ubuntu-24.04-arm }
+          - { os: windows-11-arm, image: windows-11-arm }
+          - { os: macos-latest, image: macos-15 }
+          - { os: macos-15-intel, image: macos-15-intel }
+    runs-on: ${{ matrix.image }}
+    steps: *test-steps
+
   # Linux releases are statically linked against musl (with mimalloc), so run
   # the test suite on musl in CI to catch libc differences before a tag.
   test-musl:
+    needs: platforms
+    if: needs.platforms.outputs.reuse != 'true'
     name: test (ubuntu-musl)
-    if: github.event_name != 'schedule'
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
@@ -206,6 +260,8 @@ const EXPECTED_RELEASE: &str = r#"name: Release
 # release-policy refuses a tag that names another version.
 
 on:
+  # Run manually on main to package and verify every target before tagging.
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -219,6 +275,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     # A job that calls a reusable workflow accepts no timeout-minutes; every
     # job in release-binary.yml sets its own.
     permissions:
@@ -228,9 +285,10 @@ jobs:
       id-token: write # Obtain the OIDC identity required to sign attestations.
     uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@20253333217c4307e6a2d64f265a69a3627b3d30 # canaries.json current pin
     with:
+      dry-run: ${{ github.event_name == 'workflow_dispatch' }}
       artifact-stem: diogenes-lamp
       binary: lamp
-      # The job contexts branch protection requires on main.
+      # Require fresh Linux and Windows tests on the exact main commit.
       required-checks: |
         .github/workflows/ci.yml: test (ubuntu-latest)
         .github/workflows/ci.yml: test (windows-latest)

@@ -45,6 +45,20 @@ change: update its expected text in the same pull request and say why it
 changed. The CI contract leaves out which commit each action is pinned to, so
 Dependabot's action bumps pass; it still requires a full commit SHA.
 
+Linux and Windows run on every pull request and push to `main`. Their
+coverage reports feed the 100% coverage check and Codecov as soon as both
+jobs pass. For changes confined to the documentation and artwork listed in
+`ci.yml`, CI can reuse the other platform results from a successful push
+of the exact base commit to `main`. Run **ci** manually for a full rebuild.
+
+## Rehearsing a release
+
+After the checks pass on `main`, run **Release** manually on that branch.
+The rehearsal builds all 6 binaries, packages the archives and verifies
+their attestations without creating a tag or publishing a release. Check
+the run succeeded and `main` still points to the tested commit before
+pushing a signed version tag. A tag push publishes the immutable release.
+
 ## Development
 
 The parser canary runs only on request:
