@@ -49,7 +49,13 @@ Linux and Windows run on every pull request and push to `main`. Their
 coverage reports feed the 100% coverage check and Codecov as soon as both
 jobs pass. For changes confined to the documentation and artwork listed in
 `ci.yml`, CI can reuse the other platform results from a successful push
-of the exact base commit to `main`. Run **ci** manually for a full rebuild.
+of the exact base commit to `main`. CI can also reuse that run's commit hook
+checks for changes confined to documentation and application files. Changing
+the shared `src/pytables.rs`, the hook, its crate, the toolchain or CI runs
+the hook checks on all 6 systems. Run **ci** manually for a full rebuild.
+
+CI installs the TypeScript dependencies and runs the static check once on
+x86-64 Linux. The viewer's Node tests still run on every tested platform.
 
 ## Rehearsing a release
 

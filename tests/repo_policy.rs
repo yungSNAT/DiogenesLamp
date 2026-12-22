@@ -29,6 +29,7 @@ jobs:
   test:
     # Branch protection and release.yml require these check names.
     name: test (${{ matrix.os }})
+    needs: platforms
     if: github.event_name != 'schedule'
     timeout-minutes: 30
     strategy:
@@ -51,7 +52,9 @@ jobs:
           node-version: "22"
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+        if: matrix.os == 'ubuntu-latest'
       - run: npm run typecheck
+        if: matrix.os == 'ubuntu-latest'
       # Only main saves, so pull requests cannot replace the shared entries.
       # 1 crate on 6 systems stays inside the 10 GB cache limit.
       - uses: Swatinem/rust-cache@<pin>
@@ -65,11 +68,13 @@ jobs:
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked
         if: matrix.os != 'ubuntu-latest' && matrix.os != 'windows-latest'
-      # The local commit-msg guard is its own crate; its tests drive the hook
-      # through git commit, so they run on every system.
+      # The standalone guard drives git commit on every system when its inputs change.
       - run: cargo fmt --check --manifest-path tools/commit-msg/Cargo.toml
+        if: needs.platforms.outputs.reuse_hook != 'true'
       - run: cargo clippy --locked --all-targets --manifest-path tools/commit-msg/Cargo.toml -- -D warnings
+        if: needs.platforms.outputs.reuse_hook != 'true'
       - run: cargo test --locked --manifest-path tools/commit-msg/Cargo.toml
+        if: needs.platforms.outputs.reuse_hook != 'true'
       # Coverage runs on Linux and Windows, as some code runs on only one of them;
       # Codecov merges the 2 reports. It needs llvm-tools and a prebuilt
       # cargo-llvm-cov, with no fallback to compiling it. Paths are made relative
@@ -109,6 +114,7 @@ jobs:
       actions: read
     outputs:
       reuse: ${{ steps.base.outputs.reuse }}
+      reuse_hook: ${{ steps.base.outputs.reuse_hook }}
     steps:
       - uses: actions/checkout@<pin>
         with:
@@ -121,15 +127,21 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A PR checkout is the merge commit. Missing history, a different
-          # parent, a failed lookup or a non-document change means rebuild.
+          # The PR merge commit must have the exact base as its first parent.
           if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || ! parent=$(git rev-parse HEAD^) || [[ "$BASE" != "$parent" ]]; then
             exit 0
           fi
-          if ! git diff --quiet --no-renames "$BASE" HEAD -- . \
-            ':(top,exclude,literal)README.md' ':(top,exclude,literal)CONTRIBUTING.md' ':(top,exclude,literal)CHANGELOG.md' \
-            ':(top,exclude,literal)DESIGN.md' ':(top,exclude,literal)PRODUCT.md' ':(top,exclude,literal)llms.txt' \
-            ':(exclude,glob)docs/**/*.md' ':(exclude,glob).github/assets/**/*.svg'; then
+          docs=(
+            ':(top,exclude,literal)README.md' ':(top,exclude,literal)CONTRIBUTING.md' ':(top,exclude,literal)CHANGELOG.md'
+            ':(top,exclude,literal)DESIGN.md' ':(top,exclude,literal)PRODUCT.md' ':(top,exclude,literal)llms.txt'
+            ':(exclude,glob)docs/**/*.md' ':(exclude,glob).github/assets/**/*.svg'
+          )
+          # The guard shares pytables.rs with lamp. Only known app and doc paths
+          # can skip it, so changes to tools, hooks, CI or the toolchain run it.
+          if ! git diff --quiet --no-renames "$BASE" HEAD -- src/pytables.rs src/.gitattributes ||
+             ! git diff --quiet --no-renames "$BASE" HEAD -- . "${docs[@]}" \
+               ':!src' ':!viewer' ':!tests' ':!examples' ':!fuzz' ':!Cargo.lock' ':!Cargo.toml' \
+               ':!package.json' ':!package-lock.json' ':!tsconfig.json'; then
             exit 0
           fi
           runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
@@ -137,8 +149,12 @@ jobs:
             "$runs?event=push&branch=main&head_sha=$BASE&per_page=1" | jq -er --arg sha "$BASE" '
               .workflow_runs[0] | select(.head_sha == $sha and .head_branch == "main" and
                 .event == "push" and .conclusion == "success") | .html_url'); then
-            echo "reuse=true" >> "$GITHUB_OUTPUT"
-            echo "Documentation only. Reused Arm64, macOS and musl tests from [$BASE]($run)." >> "$GITHUB_STEP_SUMMARY"
+            echo "reuse_hook=true" >> "$GITHUB_OUTPUT"
+            echo "Reused commit-msg checks from [$BASE]($run)." >> "$GITHUB_STEP_SUMMARY"
+            if git diff --quiet --no-renames "$BASE" HEAD -- . "${docs[@]}"; then
+              echo "reuse=true" >> "$GITHUB_OUTPUT"
+              echo "Documentation only. Reused Arm64, macOS and musl tests from [$BASE]($run)." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
   test-platform:
