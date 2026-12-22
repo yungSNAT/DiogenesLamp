@@ -30,7 +30,8 @@ jobs:
     # Branch protection and release.yml require these check names.
     name: test (${{ matrix.os }})
     needs: platforms
-    if: github.event_name != 'schedule'
+    # A failed reuse check must still run the test and coverage jobs.
+    if: github.event_name != 'schedule' && !cancelled()
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -70,11 +71,11 @@ jobs:
         if: matrix.os != 'ubuntu-latest' && matrix.os != 'windows-latest'
       # The standalone guard drives git commit on every system when its inputs change.
       - run: cargo fmt --check --manifest-path tools/commit-msg/Cargo.toml
-        if: needs.platforms.outputs.reuse_hook != 'true'
+        if: &check-hook needs.platforms.result != 'success' || needs.platforms.outputs.reuse_hook != 'true'
       - run: cargo clippy --locked --all-targets --manifest-path tools/commit-msg/Cargo.toml -- -D warnings
-        if: needs.platforms.outputs.reuse_hook != 'true'
+        if: *check-hook
       - run: cargo test --locked --manifest-path tools/commit-msg/Cargo.toml
-        if: needs.platforms.outputs.reuse_hook != 'true'
+        if: *check-hook
       # Coverage runs on Linux and Windows, as some code runs on only one of them;
       # Codecov merges the 2 reports. It needs llvm-tools and a prebuilt
       # cargo-llvm-cov, with no fallback to compiling it. Paths are made relative
@@ -159,7 +160,9 @@ jobs:
 
   test-platform:
     needs: platforms
-    if: needs.platforms.outputs.reuse != 'true'
+    if: &test-platforms >-
+      github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (${{ matrix.os }})
     timeout-minutes: 30
     strategy:
@@ -177,7 +180,7 @@ jobs:
   # the test suite on musl in CI to catch libc differences before a tag.
   test-musl:
     needs: platforms
-    if: needs.platforms.outputs.reuse != 'true'
+    if: *test-platforms
     name: test (ubuntu-musl)
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -223,6 +226,7 @@ jobs:
   coverage-floor:
     name: coverage floor
     needs: test
+    if: needs.test.result == 'success' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -243,7 +247,9 @@ jobs:
   codecov:
     name: upload coverage to Codecov
     needs: test
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      needs.test.result == 'success' && !cancelled() &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
