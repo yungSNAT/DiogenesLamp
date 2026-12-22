@@ -284,7 +284,7 @@ Security fixes are applied to the latest version on the default branch.
 
 ## Reporting a vulnerability
 
-Use [GitHub's private reporting form](https://github.com/yungSNAT/diogenes-lamp/security/advisories/new).
+Use [GitHub's private reporting form](https://github.com/yungSNAT/DiogenesLamp/security/advisories/new).
 If the form is unavailable, open an issue asking only for a private contact
 channel. Keep all details of the suspected vulnerability out of public issues.
 

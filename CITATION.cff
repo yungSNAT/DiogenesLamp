@@ -5,8 +5,8 @@ type: software
 authors:
   - name: "yungSNAT"
 abstract: "Offline Yupoo catalogue archiver with a local virtualised viewer."
-repository-code: "https://github.com/yungSNAT/diogenes-lamp"
-license-url: "https://github.com/yungSNAT/diogenes-lamp/blob/main/LICENSE"
+repository-code: "https://github.com/yungSNAT/DiogenesLamp"
+license-url: "https://github.com/yungSNAT/DiogenesLamp/blob/main/LICENSE"
 keywords:
   - accessibility
   - catalog

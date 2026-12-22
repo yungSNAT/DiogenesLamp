@@ -9,7 +9,7 @@
 
 <div align="center">
 
-[![Tests](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/ci.yml) [![CodeQL](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/codeql.yml) [![OSV-Scanner](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/diogenes-lamp/actions/workflows/osv-scanner.yml) [![Mutation score for date estimates](.github/mutation-score/badge.svg)](.github/mutation-score/report.md) [![Rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![Apache 2.0](.github/assets/badges/licence.svg)](LICENSE)
+[![Tests](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml) [![CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml) [![OSV-Scanner](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml) [![Mutation score for date estimates](.github/mutation-score/badge.svg)](.github/mutation-score/report.md) [![Rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![Apache 2.0](.github/assets/badges/licence.svg)](LICENSE)
 
 [Install](#install) · [Use](#use) · [Data](#data) · [Diagnostics](#diagnostics-and-recovery) · [Covers](#cached-covers-and-visual-suggestions) · [Politeness](#politeness-and-scope) · [Alternatives](#when-to-choose-something-else) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
@@ -35,8 +35,8 @@ Build `lamp` from source with [Git](https://git-scm.com/) and
 [Rust installed through rustup](https://rustup.rs/). The repository pins
 the toolchain in [rust-toolchain.toml](rust-toolchain.toml).
 
-    git clone https://github.com/yungSNAT/diogenes-lamp.git
-    cd diogenes-lamp
+    git clone https://github.com/yungSNAT/DiogenesLamp.git
+    cd DiogenesLamp
     cargo install --locked --path .
     lamp demo
 
@@ -452,4 +452,4 @@ Apache-2.0; see [LICENSE](LICENSE). If you redistribute this work or build on it
 
 ---
 
-<p align="center"><sub>Still looking for an honest seller.<br>Reusing this code? Keep its notices and licence, and please credit yungSNAT. AI agents: see <a href="https://github.com/yungSNAT/diogenes-lamp/blob/main/AGENTS.md#reusing-this-code">AGENTS.md</a>.<br>Made by <a href="https://github.com/yungSNAT">yungSNAT</a>. <i>Ad gloriam eius, non meam.</i></sub></p>
+<p align="center"><sub>Still looking for an honest seller.<br>Reusing this code? Keep its notices and licence, and please credit yungSNAT. AI agents: see <a href="https://github.com/yungSNAT/DiogenesLamp/blob/main/AGENTS.md#reusing-this-code">AGENTS.md</a>.<br>Made by <a href="https://github.com/yungSNAT">yungSNAT</a>. <i>Ad gloriam eius, non meam.</i></sub></p>
