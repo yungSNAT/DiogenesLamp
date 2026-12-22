@@ -157,9 +157,10 @@ pub(crate) fn write_interactive(
 ) -> io::Result<usize> {
     let mut cache = [const { Vec::new() }; SWATCHES.len()];
     let mut shared = Vec::with_capacity(SWATCHES.len());
-    std::fs::create_dir_all(data_dir.join("thumbs"))?;
+    std::fs::create_dir_all(data_dir.join("thumbs/demo"))?;
     for i in 0..SWATCHES.len() {
-        let path = format!("thumbs/demo-{i}.png");
+        // The viewer expects thumbs/<seller>/<numeric id>.<extension>.
+        let path = format!("thumbs/demo/{i}.png");
         let bytes = cover_bytes(i, &mut cache)?;
         std::fs::write(data_dir.join(&path), bytes)?;
         shared.push((path, crate::covers::thumb_version(bytes)));
