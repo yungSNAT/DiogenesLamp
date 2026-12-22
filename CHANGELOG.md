@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Choose Light, Dark or OLED in the viewer. OLED uses pure black and Dark uses onyx. The viewer follows the system theme until you choose one.
+- Demo covers use 2 flat colours and missing covers show the album title.
+
 ## 0.1.5 (2026-12-22)
 
 - The first public release ships `lamp` for Linux, macOS and Windows on x86-64 and Arm64.

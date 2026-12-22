@@ -4,7 +4,8 @@
 > local store and serves them as one searchable, infinite-scroll page. It fetches covers
 > and metadata from public pages only; detail photos stay on Yupoo, linked from the viewer.
 
-Build from source with `cargo install --locked --path .` in a clone.
+Download [the latest release](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
+for Linux, macOS or Windows, or build from source with `cargo install --locked --path .`.
 `lamp demo` serves the viewer over synthetic data without touching `data/`.
 
 ## Start

@@ -2,15 +2,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The Stock Book. Two inks on a ruled leaf: the lattice is printed once as a
-   background on the spacer, the windows are cut into it, and the only colour
-   on the page comes from the covers themselves.
+   background on the spacer. The covers sit in windows cut into the lattice.
 
    Card geometry is the contract with app.js, which reads these values back
    out of the computed style rather than duplicating the numbers. Anything
    that changes them (including the media queries at the end of this file)
    must leave them readable from :root, and app.js re-reads them on resize. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --card-w: 220px;
   --card-h: 288px;
   --cover-h: 214px;
@@ -25,61 +24,61 @@
   /* Dark is the default because of the scene, not the category: this is read
      at a desk at night with the room lights down and the covers the only lit
      thing on the screen. */
-  --leaf: #0e1013;
-  --leaf-2: #14171b;
-  --rule: #262c33;
-  --rule-strong: #3a434d;
-  --ink: #e9ebee;
-  --ink-2: #9aa3ad;
-  --ink-red: #ff6a4d;
-  /* What is printed on top of the second ink. The red is light on the dark
-     leaf and dark on the light one, so the ink over it has to flip too. */
-  --on-red: #0e1013;
+  --leaf: #2a2727;
+  --leaf-2: #2a2727;
+  --rule: #5b5b63;
+  --rule-strong: #a8a8b4;
+  --ink: #e5e4e2;
+  --ink-2: #a8a8b4;
+  --accent: #ffd32a;
+  /* Gold needs black text. Crimson needs platinum. */
+  --on-accent: #000000;
   /* The panel is the one thing that physically sits above the leaf, so it is
      the one place a shadow is honest. */
   --lift: 0 2px 4px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.38);
 }
 
-/* Light leaf: the same two inks printed on a cool stock rather than a warm
-   one. The media query covers the system setting; the attribute wins over
-   it, which is what makes the toggle able to force light while the OS says
-   dark. */
+/* A manual theme takes precedence over the system preference. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
+  :root:not([data-theme]) {
     color-scheme: light;
-    --leaf: #e7e9ec;
-    --leaf-2: #f3f5f7;
-    --rule: #c8ced5;
-    --rule-strong: #9aa4ae;
-    --ink: #14171b;
-    --ink-2: #545c66;
-    --ink-red: #b8301a;
-    --on-red: #ffffff;
-    --lift: 0 2px 4px rgb(16 20 30 / 0.10), 0 12px 28px rgb(16 20 30 / 0.12);
+    --leaf: #e5e4e2;
+    --leaf-2: #e5e4e2;
+    --rule: #a8a8b4;
+    --rule-strong: #5b5b63;
+    --ink: #000000;
+    --ink-2: #5b5b63;
+    --accent: #990024;
+    --on-accent: #e5e4e2;
+    --lift: 0 2px 4px rgb(0 0 0 / 0.10), 0 12px 28px rgb(0 0 0 / 0.12);
   }
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --leaf: #e7e9ec;
-  --leaf-2: #f3f5f7;
-  --rule: #c8ced5;
-  --rule-strong: #9aa4ae;
-  --ink: #14171b;
-  --ink-2: #545c66;
-  --ink-red: #b8301a;
-  --on-red: #ffffff;
-  --lift: 0 2px 4px rgb(16 20 30 / 0.10), 0 12px 28px rgb(16 20 30 / 0.12);
+  --leaf: #e5e4e2;
+  --leaf-2: #e5e4e2;
+  --rule: #a8a8b4;
+  --rule-strong: #5b5b63;
+  --ink: #000000;
+  --ink-2: #5b5b63;
+  --accent: #990024;
+  --on-accent: #e5e4e2;
+  --lift: 0 2px 4px rgb(0 0 0 / 0.10), 0 12px 28px rgb(0 0 0 / 0.12);
 }
 
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="oled"] {
+  --leaf: #000000;
+  --leaf-2: #000000;
+}
 
 :root {
   /* The parts nobody draws still carry the design. */
   scrollbar-color: var(--rule-strong) var(--leaf);
   scrollbar-width: thin;
-  caret-color: var(--ink-red);
+  caret-color: var(--accent);
+  accent-color: var(--accent);
 }
-::selection { background: var(--ink-red); color: var(--on-red); }
+::selection { background: var(--accent); color: var(--on-accent); }
 
 * { box-sizing: border-box; }
 
@@ -122,7 +121,7 @@ body {
 
 .skip-link {
   position: absolute; left: 0; top: -60px; z-index: 30;
-  background: var(--ink-red); color: var(--on-red);
+  background: var(--accent); color: var(--on-accent);
   padding: 8px 14px; font-weight: 600; text-decoration: none;
   transition: top 120ms ease;
 }
@@ -152,7 +151,7 @@ body {
   display: inline-flex; align-items: center; gap: 8px;
   white-space: nowrap; color: var(--ink);
 }
-.mark-brand { width: 19px; height: 19px; color: var(--ink-red); }
+.mark-brand { width: 19px; height: 19px; color: var(--accent); }
 .brand-name {
   font-size: var(--t-mark); font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.14em;
@@ -186,26 +185,29 @@ select {
   min-width: 9rem; appearance: none; padding-right: 18px;
   background-repeat: no-repeat; background-position: right 2px center;
   background-size: 9px 6px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%239aa3ad' stroke-width='1.2'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%23a8a8b4' stroke-width='1.2'/%3E%3C/svg%3E");
 }
 :root[data-theme="light"] select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%23545c66' stroke-width='1.2'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%235b5b63' stroke-width='1.2'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) select {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%23545c66' stroke-width='1.2'/%3E%3C/svg%3E");
+  :root:not([data-theme]) select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%235b5b63' stroke-width='1.2'/%3E%3C/svg%3E");
   }
 }
 input[type="search"]:hover, select:hover { border-bottom-color: var(--ink); }
-/* The red baseline differs from the faint resting one mostly by hue, so a
+/* The accent baseline differs from the faint resting one mostly by hue, so a
    focused field also keeps the shared ink focus ring. */
 input[type="search"]:focus, select:focus {
-  border-bottom-color: var(--ink-red); border-bottom-width: 2px;
+  border-bottom-color: var(--accent); border-bottom-width: 2px;
   padding-bottom: 5px;
 }
 input[type="search"]::placeholder { color: var(--ink-2); opacity: 1; }
-/* The user agent's clear button is a blue circle nothing here asked for. */
-input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) opacity(0.7); }
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none; width: 14px; height: 14px; cursor: pointer;
+  background: var(--ink-2);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 2l10 10M12 2L2 12' stroke='%23000000' stroke-width='2'/%3E%3C/svg%3E") center / contain;
+}
 
 button {
   font: inherit; cursor: pointer; border-radius: 0;
@@ -213,11 +215,16 @@ button {
   padding: 6px 11px;
 }
 button:hover { border-color: var(--ink); }
-#theme-toggle { padding: 6px 8px; line-height: 0; }
+.theme-picker { display: flex; }
+#theme-reset { display: grid; place-items: center; padding: 6px 8px; border-left: 0; }
+#theme {
+  flex: auto; width: auto; min-width: 0; padding: 6px 24px 6px 8px;
+  border: 1px solid var(--rule-strong); cursor: pointer;
+  background-color: var(--leaf-2); background-position: right 7px center;
+}
 #export-favs { display: inline-flex; align-items: center; gap: 6px; }
-#theme-toggle .mark { width: 17px; height: 17px; }
 #shops-toggle[aria-expanded="true"] {
-  background: var(--ink-red); border-color: var(--ink-red); color: var(--on-red);
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent);
 }
 
 /* A printed check: the box is ruled, the tick is drawn, and the state reads
@@ -242,7 +249,7 @@ button:hover { border-color: var(--ink); }
   border: 1px solid var(--ink-2); padding: 1px;
 }
 .toggle input:checked ~ .mark-check {
-  stroke: var(--ink-red); border-color: var(--ink-red);
+  stroke: var(--accent); border-color: var(--accent);
 }
 .toggle input:checked ~ span { color: var(--ink); font-weight: 600; }
 .toggle:hover .mark-check { border-color: var(--ink); }
@@ -252,11 +259,11 @@ button:hover { border-color: var(--ink); }
 }
 
 #filters-clear, #group-clear {
-  border-color: var(--ink-red); color: var(--ink-red);
+  border-color: var(--accent); color: var(--accent);
   font-weight: 600;
 }
 #filters-clear:hover, #group-clear:hover {
-  background: var(--ink-red); color: var(--on-red);
+  background: var(--accent); color: var(--on-accent);
 }
 
 .chip-bar {
@@ -274,14 +281,13 @@ button:hover { border-color: var(--ink); }
 }
 .filter-chip:hover { color: var(--ink); border-color: var(--ink); }
 .filter-chip[aria-pressed="true"] {
-  background: var(--ink-red); border-color: var(--ink-red);
-  color: var(--on-red); font-weight: 600;
+  background: var(--accent); border-color: var(--accent);
+  color: var(--on-accent); font-weight: 600;
 }
-.filter-chip .chip-count { opacity: 0.85; }
 .badge-preferred {
   display: inline-block; margin-left: 4px; padding: 0 4px;
   font-size: var(--t-mark); line-height: 1.3; font-weight: 600;
-  color: var(--ink-red); border: 1px solid var(--ink-red);
+  color: var(--accent); border: 1px solid var(--accent);
   font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, monospace;
   vertical-align: baseline;
 }
@@ -289,7 +295,7 @@ button:hover { border-color: var(--ink); }
    transition relayouts the header on every shard that lands. */
 #load-progress { height: 2px; background: var(--rule); }
 #load-progress-bar {
-  height: 100%; width: 100%; background: var(--ink-red);
+  height: 100%; width: 100%; background: var(--accent);
   transform: scaleX(0); transform-origin: left center;
   transition: transform 200ms ease;
 }
@@ -313,7 +319,7 @@ button:hover { border-color: var(--ink); }
   text-decoration: none; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-bottom: 1px solid var(--rule);
 }
-#shops-panel a:hover { color: var(--ink-red); }
+#shops-panel a:hover { color: var(--accent); }
 #shops-close { margin-bottom: 14px; width: 100%; }
 
 /* ---- the leaf ----------------------------------------------------------- */
@@ -359,7 +365,7 @@ button:hover { border-color: var(--ink); }
 #load-note {
   display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap;
   margin: 0 0 var(--gap); padding: 10px 12px;
-  border: 1px solid var(--rule-strong); border-top: 2px solid var(--ink-red);
+  border: 1px solid var(--rule-strong); border-top: 2px solid var(--accent);
   background: var(--leaf-2);
 }
 #load-note p { margin: 0; flex: 1 1 20rem; }
@@ -384,15 +390,7 @@ button:hover { border-color: var(--ink); }
 .card-cover {
   position: relative; height: var(--cover-h); overflow: hidden; flex: none;
   border-bottom: 1px solid var(--rule);
-  background: hsl(var(--cover-hue, 40) 24% 22%);
-}
-:root[data-theme="light"] .card-cover {
-  background: hsl(var(--cover-hue, 40) 26% 74%);
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .card-cover {
-    background: hsl(var(--cover-hue, 40) 26% 74%);
-  }
+  background: var(--leaf-2);
 }
 /* Shown through the window when the album has no cover on Yupoo at all, and
    painted over by any cover that does load. */
@@ -400,9 +398,7 @@ button:hover { border-color: var(--ink); }
   position: absolute; inset: 0; display: flex; align-items: center;
   justify-content: center; padding: 10px; text-align: center;
   font-size: var(--t-body); line-height: 1.35; overflow: hidden;
-  /* The block's lightness flips with the theme and so does the ink, so one
-     declaration reads on both. */
-  color: var(--ink); opacity: 0.85;
+  color: var(--ink);
 }
 .card-thumb {
   position: absolute; inset: 0; width: 100%; height: 100%;
@@ -411,10 +407,10 @@ button:hover { border-color: var(--ink); }
 /* An arrival marks itself and holds the mark: a shard landing must never make
    a window quietly appear among ones already read. The rule carries it at a
    sweep and the tag carries it with the colour taken away. */
-.card.is-new .card-cover { box-shadow: inset 0 2px 0 var(--ink-red); }
+.card.is-new .card-cover { box-shadow: inset 0 2px 0 var(--accent); }
 .tag-new {
   position: absolute; top: 3px; left: 0; z-index: 2;
-  background: var(--ink-red); color: var(--on-red);
+  background: var(--accent); color: var(--on-accent);
   font-size: var(--t-mark); font-weight: 700; line-height: 1.5;
   letter-spacing: 0.08em; padding: 0 6px;
   font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, monospace;
@@ -435,7 +431,7 @@ button:hover { border-color: var(--ink); }
 }
 .fav-btn:hover .mark { stroke: var(--ink); }
 .fav-btn[aria-pressed="true"] .mark {
-  fill: var(--ink-red); stroke: var(--ink-red);
+  fill: var(--accent); stroke: var(--accent);
   transform: scale(1.16);
 }
 
@@ -459,7 +455,7 @@ button:hover { border-color: var(--ink); }
   font-size: var(--t-mark); padding: 1px 8px; z-index: 2;
   font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, monospace;
 }
-.badge-dup:hover { color: var(--ink-red); border-color: var(--ink-red); }
+.badge-dup:hover { color: var(--accent); border-color: var(--accent); }
 
 /* ---- caption ------------------------------------------------------------ */
 
@@ -493,7 +489,7 @@ button:hover { border-color: var(--ink); }
 .work-tools input, .work-tools select { max-width: 100%; min-height: 30px; }
 .work-tools > *, .preview-layout > * { min-width: 0; }
 .work-tools .tool-help { flex-basis: 100%; margin: 0; color: var(--ink-2); }
-#price-error, #persistence-note { color: var(--ink-red); }
+#price-error, #persistence-note { color: var(--accent); }
 #persistence-note, #action-status { padding: 8px 12px; margin: 0; border-bottom: 1px solid var(--rule); }
 .preview-open { overflow: hidden; }
 #album-preview {
@@ -514,7 +510,7 @@ button:hover { border-color: var(--ink); }
 #preview-facts { white-space: pre-line; }
 #preview-links, #preview-external { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0; }
 #preview-links a, #preview-external a, #preview-copies a { color: var(--ink); text-underline-offset: 3px; }
-#preview-links a:hover, #preview-external a:hover, #preview-copies a:hover { color: var(--ink-red); }
+#preview-links a:hover, #preview-external a:hover, #preview-copies a:hover { color: var(--accent); }
 #preview-form { margin-top: 16px; display: grid; gap: 12px; }
 #preview-form label { display: grid; gap: 4px; }
 #preview-form input, #preview-form textarea { width: 100%; font: inherit; background: var(--leaf-2); color: var(--ink); border: 1px solid var(--ink-2); padding: 6px; }
@@ -522,7 +518,7 @@ button:hover { border-color: var(--ink); }
 #album-preview button { min-height: 30px; }
 .preview-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #preview-shortlist[aria-pressed="true"] {
-  background: var(--ink-red); color: var(--on-red); border-color: var(--ink-red);
+  background: var(--accent); color: var(--on-accent); border-color: var(--accent);
 }
 #preview-shortlist-fields {
   margin-top: 12px; padding: 10px; border: 1px solid var(--rule-strong);
@@ -567,13 +563,13 @@ button:hover { border-color: var(--ink); }
   text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
-.shortlist-item-title:hover { color: var(--ink-red); }
+.shortlist-item-title:hover { color: var(--accent); }
 .shortlist-item-meta {
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   font-size: var(--t-mark); color: var(--ink-2);
 }
 .shortlist-item-meta a { color: var(--ink); text-underline-offset: 3px; }
-.shortlist-item-meta a:hover { color: var(--ink-red); }
+.shortlist-item-meta a:hover { color: var(--accent); }
 .shortlist-item-fields {
   display: grid; grid-template-columns: minmax(90px, 0.7fr) minmax(110px, 0.9fr) minmax(160px, 1.6fr) auto;
   gap: 8px; align-items: end;
@@ -600,9 +596,9 @@ button:hover { border-color: var(--ink); }
   background: transparent; color: var(--ink-2); border: 1px solid var(--ink-2); border-radius: 0;
   cursor: pointer; font-size: var(--t-mark);
 }
-.shortlist-btn:hover { color: var(--ink-red); border-color: var(--ink-red); }
+.shortlist-btn:hover { color: var(--accent); border-color: var(--accent); }
 .shortlist-btn[aria-pressed="true"] {
-  background: var(--ink-red); color: var(--on-red); border-color: var(--ink-red);
+  background: var(--accent); color: var(--on-accent); border-color: var(--accent);
 }
 @media (max-width: 720px) {
   #album-preview { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 12px; }
@@ -613,7 +609,7 @@ button:hover { border-color: var(--ink); }
 /* A typed query has visible consequence: the span it hit is struck in the
    second ink inside every caption that carries it. */
 .card-title mark {
-  background: transparent; color: var(--ink-red);
+  background: transparent; color: var(--accent);
   text-decoration: underline; text-underline-offset: 2px;
 }
 
@@ -635,7 +631,7 @@ button:hover { border-color: var(--ink); }
   white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em;
   font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, monospace;
 }
-.card-links a:hover { color: var(--ink-red); border-color: var(--ink-red); }
+.card-links a:hover { color: var(--accent); border-color: var(--accent); }
 
 /* The cover opens the album. A separate link saying so was one more thing in
    a caption that had no room for it, and a picture in a catalogue is the
@@ -678,7 +674,9 @@ button:hover { border-color: var(--ink); }
   :root.group-view { --card-w: 300px; --card-h: 300px; --cover-h: 220px; --gap: 8px; }
   .band, .rules { padding: 7px 10px; }
   .chip-bar { padding: 5px 10px 7px; }
-  #status { order: 3; margin-left: 0; width: 100%; text-align: left; }
+  /* Keep the theme picker and the other controls together below the tally. */
+  #brand, #status { flex: 1 0 calc(50% - 5px); }
+  .theme-picker { flex: 1 0 auto; }
   /* The mark carries the button on a phone; the name stays on the element,
      so nothing that reads the page loses it. */
   #export-favs .btn-label, #shortlist-toggle .btn-label { display: none; }

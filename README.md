@@ -9,11 +9,31 @@
 
 <div align="center">
 
-[![Tests](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml) [![CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml) [![OSV-Scanner](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml) [![Mutation score for date estimates](.github/mutation-score/badge.svg)](.github/mutation-score/report.md) [![Rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![Apache 2.0](.github/assets/badges/licence.svg)](LICENSE)
+[![CI passing](.github/assets/badges/ci.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml?query=branch%3Amain) [![Codecov 100%](.github/assets/badges/codecov.svg)](https://app.codecov.io/gh/yungSNAT/DiogenesLamp/tree/main) [![Mutation score for date estimates, 23 of 23 on 13 December 2026](.github/mutation-score/badge.svg)](.github/mutation-score/report.md)<br>
+[![SonarCloud quality gate passed](.github/assets/badges/quality-gate.svg)](https://sonarcloud.io/summary/new_code?id=yungSNAT_diogenes-lamp) [![Codacy A](.github/assets/badges/codacy.svg)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard) [![reliability A](.github/assets/badges/reliability.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![maintainability A](.github/assets/badges/maintainability.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![security A](.github/assets/badges/security.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp)<br>
+[![CodeQL passing](.github/assets/badges/codeql.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) [![OSV-Scanner passing](.github/assets/badges/osv.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) [![Scorecard 7.1/10](.github/assets/badges/scorecard.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) [![OpenSSF 48% in progress](.github/assets/badges/best-practices.svg)](https://www.bestpractices.dev/projects/18513) [![dependencies 1 of 19 outdated](.github/assets/badges/dependencies.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
+[![SLSA provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations) [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search) [![release v0.1.5](.github/assets/badges/release.svg)](https://github.com/yungSNAT/DiogenesLamp/releases/latest) [![rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![licence Apache-2.0](.github/assets/badges/licence.svg)](#licence)
+
+<sub>Results checked on 22 December 2026. Each badge links to its source.</sub>
 
 [Install](#install) · [Use](#use) · [Data](#data) · [Diagnostics](#diagnostics-and-recovery) · [Covers](#cached-covers-and-visual-suggestions) · [Politeness](#politeness-and-scope) · [Alternatives](#when-to-choose-something-else) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
 </div>
+
+<details>
+<summary>Live reports</summary>
+
+[CI](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml?query=branch%3Amain) ·
+[Codecov](https://app.codecov.io/gh/yungSNAT/DiogenesLamp/tree/main) ·
+[Codacy](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard) ·
+[SonarCloud](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) ·
+[CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) ·
+[OSV](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) ·
+[Scorecard](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) ·
+[Best Practices](https://www.bestpractices.dev/projects/18513) ·
+[Dependencies](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)
+
+</details>
 
 DiogenesLamp lets you browse any Yupoo catalogue locally as one fast, searchable, infinite-scroll page.
 
@@ -24,12 +44,29 @@ your sellers, scrolls, searches and filters locally. Clicking an item opens the
 original Yupoo album for the detail photos.
 
 <p align="center">
-  <img src="docs/images/viewer.png" width="100%" alt="The DiogenesLamp viewer over synthetic demo data: a search box and seller, category, age and sort filters above a grid of album cards, each with a gradient cover, a price, a title and a seller name.">
+  <img src="docs/images/viewer.png" width="100%" alt="DiogenesLamp with search, seller, category, age and sort filters above a grid of sample albums. Each card shows a two-colour cover or the album title, plus seller and price details.">
   <br>
-  <sub>The viewer over synthetic demo data from <code>make_demo_data</code>; no real seller's images.</sub>
+  <sub>On <code>main</code>, choose Light, Dark or pure black OLED. The screenshot uses synthetic data from <code>lamp demo</code>. The v0.1.5 download uses the previous colours.</sub>
 </p>
 
 ## Install
+
+Download the [latest release](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
+for Linux, macOS or Windows on x86-64 or Arm64. Compare the archive's
+SHA-256 with its entry in `SHA256SUMS`. You can also search for that hash
+on [VirusTotal](https://www.virustotal.com/gui/home/search).
+
+To verify the build with the GitHub CLI, replace `ARCHIVE` with the
+downloaded filename. The shared workflow signs the build.
+
+    gh attestation verify ARCHIVE --repo yungSNAT/DiogenesLamp --signer-workflow ryanduguid/release-policy/.github/workflows/release-binary.yml
+
+Extract the archive and open a terminal in the folder containing the
+executable. Run `./lamp demo` on Linux or macOS, or `.\lamp.exe demo` in
+PowerShell on Windows. To run `lamp` from any directory, put the executable
+in a directory on your `PATH`.
+
+### Build from source
 
 Build `lamp` from source with [Git](https://git-scm.com/) and
 [Rust installed through rustup](https://rustup.rs/). The repository pins

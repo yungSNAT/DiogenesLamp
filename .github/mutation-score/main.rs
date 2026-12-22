@@ -323,7 +323,7 @@ fn write_report(data: &Value, counts: [usize; 4], tests: usize) -> Result<()> {
 
 /// The badge as shields-style JSON and a matching flat SVG, from one message.
 fn badge(label: &str, message: &str) -> (String, String) {
-    let json = serde_json::to_string_pretty(&json!({"color":"23297A","label":label,
+    let json = serde_json::to_string_pretty(&json!({"color":"005EB8","label":label,
         "labelColor":"000000","message":message,"schemaVersion":1,"style":"flat"}))
     .expect("badge JSON");
     let text = |s: &str| (s.chars().count() as f64 * 6.4).round() as usize;
@@ -344,9 +344,9 @@ fn badge(label: &str, message: &str) -> (String, String) {
   <clipPath id="r"><rect width="{w}" height="20" rx="3"/></clipPath>
   <g clip-path="url(#r)">
     <rect width="{lw}" height="20" fill="#000000"/>
-    <rect x="{lw}" width="{mw}" height="20" fill="#23297A"/>
+    <rect x="{lw}" width="{mw}" height="20" fill="#005EB8"/>
   </g>
-  <g fill="white" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+  <g fill="#E5E4E2" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
     <text x="{lx:.1}" y="14" textLength="{lt}" lengthAdjust="spacingAndGlyphs">{l}</text>
     <text x="{mx:.1}" y="14" textLength="{mt}" lengthAdjust="spacingAndGlyphs">{m}</text>
   </g>
