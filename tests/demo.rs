@@ -132,7 +132,7 @@ fn demo_serves_synthetic_data_and_writes_nowhere_near_named_data() {
     let port = free_port();
     let mut child = demo(&dirs, &port).spawn().unwrap();
     let index = get(&mut child, &port, "/data/index.json");
-    let cover = get(&mut child, &port, "/data/thumbs/demo-0.png?v=demo");
+    let cover = get(&mut child, &port, "/data/thumbs/demo/0.png?v=demo");
     let made = entries(&dirs.temp);
     child.kill().unwrap();
     let output = child.wait_with_output().unwrap();
@@ -166,9 +166,24 @@ fn demo_serves_synthetic_data_and_writes_nowhere_near_named_data() {
 fn assert_shared_covers(dir: &Path) {
     use sha2::{Digest, Sha256};
 
+    // A file can be served successfully and still fail catalogue validation.
+    common::run_node(
+        r#"
+        const { validCatalogueIndex, admittedCatalogueShard } = require('./viewer/discovery.js');
+        const fs = require('node:fs');
+        const root = JSON.parse(fs.readFileSync(0, 'utf8'));
+        const read = name => JSON.parse(fs.readFileSync(require('node:path').join(root, name), 'utf8'));
+        const index = read('index.json');
+        if (!validCatalogueIndex(index)) throw Error('Invalid demo index');
+        for (const seller of index.sellers) {
+            if (!admittedCatalogueShard(read(seller.shard), seller)) throw Error(seller.shard);
+        }
+        "#,
+        &serde_json::to_string(dir).unwrap(),
+    );
     let mut versions = std::collections::HashMap::new();
-    for file in entries(&dir.join("thumbs")) {
-        let path = format!("thumbs/{file}");
+    for file in entries(&dir.join("thumbs/demo")) {
+        let path = format!("thumbs/demo/{file}");
         let bytes = std::fs::read(dir.join(&path)).unwrap();
         let digest: String = Sha256::digest(bytes)
             .iter()
@@ -177,6 +192,13 @@ fn assert_shared_covers(dir: &Path) {
         versions.insert(path, digest[..24].to_owned());
     }
     assert_eq!(versions.len(), 8);
+    assert_eq!(
+        versions
+            .values()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        8
+    );
     let mut covered = 0;
     for seller in 0..5 {
         let path = dir.join(format!("catalog/demoseller{seller}.json"));
@@ -186,7 +208,7 @@ fn assert_shared_covers(dir: &Path) {
                 assert_eq!(record["thumb"], "");
                 assert!(record.get("thumb_version").is_none());
             } else {
-                let path = format!("thumbs/demo-{}.png", (seller + i) % 8);
+                let path = format!("thumbs/demo/{}.png", (seller + i) % 8);
                 assert_eq!(record["thumb"], path);
                 assert_eq!(record["thumb_version"], versions[&path]);
                 covered += 1;

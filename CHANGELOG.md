@@ -6,7 +6,7 @@
 
 - Choose Light, Dark or OLED in the viewer. OLED uses pure black and Dark uses onyx. The viewer follows the system theme until you choose one.
 - Demo covers use 2 flat colours and missing covers show the album title.
-- `lamp demo` now shares 8 image files across the 6,665 albums with covers. The browser can reuse each image across sellers.
+- `lamp demo` now shares 8 image files across the 6,665 albums with covers. All 5 sellers use the same thumbnail paths and browser cache entries.
 - Pattern matching now uses `fancy-regex` 0.22.0. The viewer type checks use TypeScript 7.1.2.
 
 ## 0.1.5 (2026-12-22)
