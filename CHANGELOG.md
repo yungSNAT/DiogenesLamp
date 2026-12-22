@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The viewer uses black and platinum with gold accents in dark mode and crimson in light mode. Demo covers use 2 flat colours and missing covers show the album title.
+
 ## 0.1.5 (2026-12-22)
 
 - The first public release ships `lamp` for Linux, macOS and Windows on x86-64 and Arm64.

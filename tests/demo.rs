@@ -199,6 +199,20 @@ fn demo_removes_its_data_when_interrupted() {
     assert!(entries(&dirs.temp).is_empty(), "demo data left behind");
 }
 
+#[test]
+fn demo_covers_have_two_flat_colours_and_no_intermediate_hues() {
+    let root = common::tmp();
+    assert_eq!(lamp::demo::write(root.path(), 1, 24, 24).unwrap(), 16);
+    let thumbs = root.path().join("thumbs/demoseller0");
+    for name in entries(&thumbs) {
+        let cover = image::open(thumbs.join(name)).unwrap().to_rgb8();
+        let top = cover.get_pixel(0, 0);
+        let bottom = cover.get_pixel(cover.width() - 1, cover.height() - 1);
+        assert_ne!(top, bottom);
+        assert!(cover.pixels().all(|pixel| pixel == top || pixel == bottom));
+    }
+}
+
 // A path already taken by a folder fails the write that needs it.
 #[test]
 fn demo_write_reports_a_file_it_cannot_write() {

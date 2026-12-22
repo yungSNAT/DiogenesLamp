@@ -257,6 +257,36 @@ fn assert_clears_3_to_1(css: &str, name: &str, token: &str) {
     }
 }
 
+#[test]
+fn viewer_colours_and_icons_use_the_catalogue_palette() {
+    let hex = Regex::new(r"(?i)(?:#|%23)([a-f0-9]{3,8})\b").unwrap();
+    for name in ["style.css", "index.html", "manifest.json"] {
+        let source = viewer_file(name);
+        for colour in hex.captures_iter(&source) {
+            assert!(
+                matches!(
+                    colour[1].to_ascii_lowercase().as_str(),
+                    "000000" | "e5e4e2" | "2a2727" | "5b5b63" | "a8a8b4" | "ffd32a" | "990024"
+                ),
+                "{name} uses {}",
+                &colour[0]
+            );
+        }
+        assert!(!source.contains("hsl("), "{name} uses generated hues");
+    }
+    for (theme, colours) in themes(&viewer_file("style.css")) {
+        for token in ["--ink", "--ink-2", "--accent"] {
+            for ground in ["--leaf", "--leaf-2"] {
+                assert!(
+                    contrast(&colours[token], &colours[ground]) >= 4.5,
+                    "{theme} {token}"
+                );
+            }
+        }
+        assert!(contrast(&colours["--on-accent"], &colours["--accent"]) >= 4.5);
+    }
+}
+
 // WCAG 1.4.11: an edge that is the only sign of a control needs 3:1 against
 // what it sits on. Fields and mark boxes sit on the leaf and the raised leaf.
 #[test]

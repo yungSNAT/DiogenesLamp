@@ -9,9 +9,10 @@
 //! colour block for those. Spread rather than prefixed because the viewer
 //! orders by posting date, which is unrelated to position.
 
-use std::collections::HashMap;
 use std::io;
 use std::path::Path;
+
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
 use crate::isodate::Date;
 use crate::pyjson::{self, Style, Value};
@@ -22,7 +23,16 @@ const WORDS: [&str; 16] = [
 ];
 const UNCOVERED_EVERY: usize = 3;
 const COVER_PX: u32 = 240;
-const HUE_BUCKETS: u32 = 64;
+const SWATCHES: [[u8; 3]; 8] = [
+    [0x66, 0x02, 0x3c], // Tyrian purple
+    [0x99, 0x00, 0x24], // Crimson
+    [0x9b, 0x77, 0x35], // Dark gold
+    [0xff, 0xd3, 0x2a], // Bright gold
+    [0x00, 0x5e, 0xb8], // NHS blue
+    [0x60, 0x2f, 0x6b], // Imperial
+    [0x70, 0x29, 0x63], // Byzantium
+    [0x2a, 0x27, 0x27], // Onyx
+];
 
 /// splitmix64: a small seeded generator, so a dataset is reproducible.
 struct Rng(u64);
@@ -47,46 +57,21 @@ fn has_cover(index: usize) -> bool {
     !index.is_multiple_of(UNCOVERED_EVERY)
 }
 
-fn hsv_to_rgb(hue: f64, sat: f64, val: f64) -> [u8; 3] {
-    let sector = (hue * 6.0) as i64 % 6;
-    let offset = hue * 6.0 - (hue * 6.0).floor();
-    let (p, q, t) = (
-        val * (1.0 - sat),
-        val * (1.0 - sat * offset),
-        val * (1.0 - sat * (1.0 - offset)),
-    );
-    let (r, g, b) = [
-        (val, t, p),
-        (q, val, p),
-        (p, val, t),
-        (p, q, val),
-        (t, p, val),
-        (val, p, q),
-    ][sector as usize];
-    [(r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8]
-}
-
-/// A diagonal 2-tone gradient, hue keyed on the album id, cached per bucket.
-fn cover_bytes(seed: u64, cache: &mut HashMap<u32, Vec<u8>>) -> io::Result<Vec<u8>> {
-    let bucket = (((seed as f64) * 0.618_033_988_75) % 1.0 * f64::from(HUE_BUCKETS)) as u32;
-    if let Some(bytes) = cache.get(&bucket) {
-        return Ok(bytes.clone());
+/// Encode each two-colour swatch once. A hard edge keeps every pixel in the palette.
+fn cover_bytes(seed: usize, cache: &mut [Vec<u8>; SWATCHES.len()]) -> io::Result<&[u8]> {
+    let index = seed % SWATCHES.len();
+    let bytes = &mut cache[index];
+    if bytes.is_empty() {
+        let top = Rgb(SWATCHES[index]);
+        let bottom = Rgb(SWATCHES[(index + 1) % SWATCHES.len()]);
+        let image = RgbImage::from_fn(COVER_PX, COVER_PX, |x, y| {
+            if x + y < COVER_PX { top } else { bottom }
+        });
+        DynamicImage::ImageRgb8(image)
+            .write_to(&mut io::Cursor::new(&mut *bytes), ImageFormat::Png)
+            .map_err(io::Error::other)?;
     }
-    let hue = f64::from(bucket) / f64::from(HUE_BUCKETS);
-    let top = hsv_to_rgb(hue, 0.45, 0.85);
-    let bottom = hsv_to_rgb((hue + 0.08) % 1.0, 0.60, 0.45);
-    let image = image::RgbImage::from_fn(COVER_PX, COVER_PX, |x, y| {
-        let ratio = (f64::from(y) + f64::from(x) * 0.35) / (f64::from(COVER_PX) * 1.35);
-        image::Rgb([0, 1, 2].map(|i| {
-            (f64::from(top[i]) + (f64::from(bottom[i]) - f64::from(top[i])) * ratio) as u8
-        }))
-    });
-    let mut out = Vec::new();
-    image::DynamicImage::ImageRgb8(image)
-        .write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Png)
-        .map_err(io::Error::other)?;
-    cache.insert(bucket, out.clone());
-    Ok(out)
+    Ok(bytes)
 }
 
 fn json(text: &str) -> Value {
@@ -175,7 +160,7 @@ pub fn write(
     cover_limit: usize,
 ) -> io::Result<usize> {
     let mut rng = Rng(42);
-    let mut cache = HashMap::new();
+    let mut cache = [const { Vec::new() }; SWATCHES.len()];
     let today = today();
     std::fs::create_dir_all(data_dir.join("catalog"))?;
     let mut entries = Vec::new();
@@ -190,10 +175,9 @@ pub fn write(
             let aid = ((i + 1) * 10_000_000 + j).to_string();
             let covered = has_cover(j) && j < cover_limit;
             if covered {
-                let seed = aid.parse().unwrap_or(0);
                 std::fs::write(
                     thumb_dir.join(format!("{aid}.png")),
-                    cover_bytes(seed, &mut cache)?,
+                    cover_bytes(i + j, &mut cache)?,
                 )?;
                 covers += 1;
             }

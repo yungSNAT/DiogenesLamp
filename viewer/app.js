@@ -644,19 +644,6 @@ function escapeAttr(value) {
   return escapeHtml(value ?? "").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-// Stable hue per album, so a cover-less card keeps the same colour across
-// reloads and neighbouring cards rarely match. Any cheap string hash does;
-// this is FNV-1a folded onto the colour wheel.
-/** @param {string} seed */
-function coverHue(seed) {
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return Math.abs(hash) % 360;
-}
-
 /** @param {import("./controller-types.js").ViewerAlbum} album */
 function thumbVersion(album) {
   return encodeURIComponent(album.thumb_version || album.date_modified || album.updated_at || "");
@@ -805,12 +792,6 @@ function makeCard(album, isShortlisted) {
     // else, so the date earns its place there and only there.
     (state.view.groupKey ? `<span class="posted">${escapeHtml(postedOn(album))}</span>` : "") +
     `</div>`;
-  // The stylesheet reads the hue from a custom property, and it is set here
-  // rather than in the markup above: the page is served under a policy with
-  // no unsafe-inline, so a style attribute written into parsed HTML never
-  // applies. Setting the property through the CSSOM is not inline style and
-  // is unaffected.
-  /** @type {HTMLElement} */ (card.firstElementChild).style.setProperty("--cover-hue", String(coverHue(album.id)));
   /** @type {HTMLButtonElement} */ (card.querySelector(".fav-btn")).appendChild(drawnMark("mark-mount"));
   /** @type {HTMLButtonElement} */ (card.querySelector(".shortlist-btn")).appendChild(drawnMark("mark-shortlist"));
   refreshCardTitle(card, album, markQuery);
