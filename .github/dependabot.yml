@@ -1,0 +1,38 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # CodeQL refuses a workflow whose init, analyze and upload-sarif steps differ in version.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
+    ignore:
+      # The release-policy reusable workflows are pinned in
+      # tests/repo_policy.rs, so a bot bump can only fail CI.
+      # Bump them by hand and move the pins in the same commit.
+      - dependency-name: ryanduguid/release-policy/.github/workflows/attribution-policy.yml
+      - dependency-name: ryanduguid/release-policy/.github/workflows/release-binary.yml
+  - package-ecosystem: cargo
+    directories:
+      - /
+      - /tools/commit-msg
+      - /.github/mutation-score
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      rust-dependencies:
+        patterns:
+          - "*"

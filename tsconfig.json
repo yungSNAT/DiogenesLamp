@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleDetection": "legacy",
+    "types": [
+      "node"
+    ]
+  },
+  "files": [
+    "viewer/app.js",
+    "viewer/saved-work.js",
+    "viewer/shortcuts.js",
+    "viewer/shortlist.js",
+    "viewer/discovery.js",
+    "viewer/user-store.js",
+    "viewer/filters.js",
+    "viewer/view-state.js",
+    "viewer/catalogue.js",
+    "viewer/dedup.js",
+    "viewer/agents.js",
+    "viewer/prefs.js",
+    "viewer/kinds.js",
+    "viewer/age.js",
+    "viewer/anchor.js",
+    "viewer/browser-globals.d.ts",
+    "tests/viewer/contracts.ts"
+  ]
+}

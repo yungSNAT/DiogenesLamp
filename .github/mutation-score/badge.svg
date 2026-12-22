@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="465" height="20" role="img" aria-label="Mutation score (date estimates) 100.0% (23/23) · 2026-12-13 · ae1203ee">
+  <title>Mutation score (date estimates) 100.0% (23/23) · 2026-12-13 · ae1203ee</title>
+  <clipPath id="r"><rect width="465" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="210" height="20" fill="#000000"/>
+    <rect x="210" width="255" height="20" fill="#23297A"/>
+  </g>
+  <g fill="white" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="105.0" y="14" textLength="198" lengthAdjust="spacingAndGlyphs">Mutation score (date estimates)</text>
+    <text x="337.5" y="14" textLength="243" lengthAdjust="spacingAndGlyphs">100.0% (23/23) · 2026-12-13 · ae1203ee</text>
+  </g>
+</svg>

@@ -1,0 +1,82 @@
+[package]
+name = "diogenes-lamp"
+version = "0.1.4"
+description = "Browse any Yupoo catalog locally as one fast, searchable page"
+license = "Apache-2.0"
+repository = "https://github.com/yungSNAT/diogenes-lamp"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+# `cargo binstall diogenes-lamp` installs the release archive's binary instead of building it.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/diogenes-lamp-{ version }-{ target }.tar.gz"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.'cfg(target_os = "windows")']
+pkg-url = "{ repo }/releases/download/v{ version }/diogenes-lamp-{ version }-{ target }.zip"
+pkg-fmt = "zip"
+
+[lib]
+name = "lamp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lamp"
+path = "src/main.rs"
+
+[[example]]
+name = "browser_catalogue"
+test = true
+
+[features]
+# Differential and integration harnesses only: answers HTTPS requests from a
+# local fixture directory instead of the network. Never enabled in releases.
+fixture-transport = []
+
+[dependencies]
+# No colour or derive macros; wrap_help sizes help to the terminal.
+clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "wrap_help"] }
+clap_complete = "4"
+ctrlc = "3.5"
+fancy-regex = "0.21.0"
+flate2 = "1.1"
+getrandom = "0.4.3"
+idna = "1.1.0"
+# The unicode-rs back end, not ICU4X (about 20 crates), for idna's UTS 46.
+idna_adapter = "~1.2"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+indexmap = "2.14.2"
+# The system time zone, read from the zoneinfo files or, on Windows, a bundled copy.
+jiff = { version = "1.0.0", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+regex = "1.13.1"
+sha2 = { version = "0.11.1", default-features = false }
+toml = { version = "1.1.8", default-features = false, features = ["parse", "preserve_order", "serde"] }
+unicode-normalization = "0.1.26"
+ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
+zip = { version = "9.1.0", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tempfile = "3.27.0"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+# musl's default allocator is slower on allocation-heavy HTML, JSON and image
+# workloads; use mimalloc on musl targets only, without transparent huge pages.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1", features = ["no_thp"] }
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = { version = "0.4.6", default-features = false, features = ["iterator"] }
+
+[target."cfg(unix)".dev-dependencies]
+rustix = { version = "1.1.5", features = ["net", "process"] }
