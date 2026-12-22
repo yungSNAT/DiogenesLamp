@@ -215,8 +215,10 @@ button {
   padding: 6px 11px;
 }
 button:hover { border-color: var(--ink); }
+.theme-picker { display: flex; }
+#theme-reset { display: grid; place-items: center; padding: 6px 8px; border-left: 0; }
 #theme {
-  width: auto; min-width: 0; padding: 6px 24px 6px 8px;
+  flex: auto; width: auto; min-width: 0; padding: 6px 24px 6px 8px;
   border: 1px solid var(--rule-strong); cursor: pointer;
   background-color: var(--leaf-2); background-position: right 7px center;
 }
@@ -674,7 +676,7 @@ button:hover { border-color: var(--ink); }
   .chip-bar { padding: 5px 10px 7px; }
   /* Keep the theme picker and the other controls together below the tally. */
   #brand, #status { flex: 1 0 calc(50% - 5px); }
-  #theme { flex: 1 0 auto; }
+  .theme-picker { flex: 1 0 auto; }
   /* The mark carries the button on a phone; the name stays on the element,
      so nothing that reads the page loses it. */
   #export-favs .btn-label, #shortlist-toggle .btn-label { display: none; }

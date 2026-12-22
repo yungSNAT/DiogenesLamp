@@ -79,7 +79,8 @@ export interface ViewerElements {
   'grid-container': HTMLElement; 'grid-message': HTMLElement;
   'load-progress-bar': HTMLDivElement & {parentElement: HTMLDivElement};
   'load-note': HTMLDivElement; 'load-note-text': HTMLElement; 'load-note-dismiss': HTMLButtonElement;
-  'shops-panel': HTMLElement; 'shops-toggle': HTMLButtonElement; theme: HTMLSelectElement;
+  'shops-panel': HTMLElement; 'shops-toggle': HTMLButtonElement;
+  theme: HTMLSelectElement; 'theme-reset': HTMLButtonElement;
   'persistence-note': HTMLElement; 'price-error': HTMLElement;
   'album-preview': HTMLDialogElement; 'action-status': HTMLElement; 'saved-search': HTMLSelectElement;
   'import-backup': HTMLInputElement; 'import-sheet': HTMLInputElement; 'find-photo': HTMLInputElement; 'export-csv': HTMLButtonElement;

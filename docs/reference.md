@@ -296,8 +296,9 @@ follow itself, so it works the same at album 12 and album 40,000.
 
 Choose **Light**, **Dark** or **OLED** from **Colour theme**. Dark uses onyx.
 OLED uses pure black for the page, toolbar, panels and missing covers.
-The viewer follows your system until you choose a theme, then remembers your
-choice in this browser for the same viewer address.
+**Auto** follows your system until you choose a theme. The viewer remembers
+your choice in this browser for the same viewer address. Select the reset
+arrow beside the theme to follow your system again.
 
 Every control is labelled,
 Escape closes the preview or shops panel, and a skip link jumps

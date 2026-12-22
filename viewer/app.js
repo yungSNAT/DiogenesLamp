@@ -81,6 +81,7 @@ const els = {
   shopsPanel: document.getElementById("shops-panel"),
   shopsToggle: document.getElementById("shops-toggle"),
   theme: document.getElementById("theme"),
+  themeReset: document.getElementById("theme-reset"),
   shortlistToggle: document.getElementById("shortlist-toggle"),
   shortlistCount: document.getElementById("shortlist-count"),
   shortcutsToggle: document.getElementById("shortcuts-toggle"),
@@ -1450,19 +1451,29 @@ els.noteDismiss.addEventListener("click", () => {
   els.search.focus();
 });
 
-// A saved choice overrides the system. Unknown values, including the old
-// "system" setting, leave the native select with no matching option.
-const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
+// The select rejects unknown values, including the old "system" setting.
+// Leave Auto distinct so even choosing the current system colour saves it.
 function reflectTheme() {
-  els.theme.value = document.documentElement.dataset.theme ?? (prefersLight.matches ? "light" : "dark");
+  const theme = els.theme.value;
+  if (theme) {
+    document.documentElement.dataset.theme = theme;
+  } else {
+    els.theme.value = "";
+    delete document.documentElement.dataset.theme;
+  }
+  els.themeReset.hidden = !theme;
+}
+function saveTheme() {
+  reflectTheme();
+  writeStored(window, "lamp.theme", els.theme.value);
 }
 els.theme.value = readStored(window, "lamp.theme") ?? "";
-if (els.theme.value) document.documentElement.dataset.theme = els.theme.value;
 reflectTheme();
-prefersLight.addEventListener("change", reflectTheme);
-els.theme.addEventListener("change", () => {
-  document.documentElement.dataset.theme = els.theme.value;
-  writeStored(window, "lamp.theme", els.theme.value);
+els.theme.addEventListener("change", saveTheme);
+els.themeReset.addEventListener("click", () => {
+  els.theme.value = "";
+  saveTheme();
+  els.theme.focus();
 });
 
 // The toolbar is sticky and wraps, so its height varies with viewport width.

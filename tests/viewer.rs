@@ -257,6 +257,8 @@ fn theme_picker_offers_platinum_onyx_and_pure_black_surfaces() {
         .unwrap()
         .0;
     assert!(picker.contains(r#"aria-label="Colour theme""#));
+    assert!(picker.contains(r#"<option value="" hidden disabled>Auto</option>"#));
+    assert!(html.contains(r#"aria-label="Use system theme""#));
     for ((theme, colours), background) in themes(&viewer_file("style.css"))
         .into_iter()
         .zip(["#e5e4e2", "#2a2727", "#000000"])

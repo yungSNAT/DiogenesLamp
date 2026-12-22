@@ -55,6 +55,9 @@ provenance
   <symbol id="mark-cross" viewBox="0 0 24 24">
     <path d="M5 5l14 14M19 5L5 19" stroke-linecap="square"/>
   </symbol>
+  <symbol id="mark-reset" viewBox="0 0 24 24">
+    <path d="M4 4v6h6M4 10a8 8 0 1 1 1.2 6" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
   <symbol id="mark-shortlist" viewBox="0 0 24 24">
     <path d="M5 8h14l-1.2 12H6.2z" stroke-linejoin="miter"/>
     <path d="M9 8V6a3 3 0 016 0v2" stroke-linecap="square"/>
@@ -76,11 +79,17 @@ provenance
     <button id="export-favs" type="button" aria-label="Back up saved work">
       <svg class="mark" aria-hidden="true" focusable="false"><use href="#mark-export"/></svg>
       <span class="btn-label">Back up saved work</span></button>
-    <select id="theme" aria-label="Colour theme" title="Colour theme (OLED uses pure black)">
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-      <option value="oled">OLED</option>
-    </select>
+    <div class="theme-picker">
+      <select id="theme" aria-label="Colour theme" title="Colour theme (Auto follows your system, OLED uses pure black)">
+        <option value="" hidden disabled>Auto</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="oled">OLED</option>
+      </select>
+      <button id="theme-reset" type="button" aria-label="Use system theme" title="Use system theme" hidden>
+        <svg class="mark" aria-hidden="true" focusable="false"><use href="#mark-reset"/></svg>
+      </button>
+    </div>
     <button id="shortcuts-toggle" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
       <span class="fig" aria-hidden="true">?</span>
     </button>
