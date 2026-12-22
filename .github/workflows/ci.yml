@@ -66,7 +66,7 @@ jobs:
       # (and forward-slashed on Windows) so the 2 reports name files alike.
       - run: rustup component add llvm-tools
         if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest')
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest')
         with:
           tool: cargo-llvm-cov@0.9.4
@@ -182,7 +182,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-audit@0.23.0
           fallback: none
