@@ -80,8 +80,7 @@ const els = {
   noteDismiss: document.getElementById("load-note-dismiss"),
   shopsPanel: document.getElementById("shops-panel"),
   shopsToggle: document.getElementById("shops-toggle"),
-  themeToggle: document.getElementById("theme-toggle"),
-  themeIcon: document.getElementById("theme-icon"),
+  theme: document.getElementById("theme"),
   shortlistToggle: document.getElementById("shortlist-toggle"),
   shortlistCount: document.getElementById("shortlist-count"),
   shortcutsToggle: document.getElementById("shortcuts-toggle"),
@@ -1451,39 +1450,19 @@ els.noteDismiss.addEventListener("click", () => {
   els.search.focus();
 });
 
-// Theme: system, then an explicit light or dark that overrides it. Stored so
-// the choice survives a reload, and reflected on <html> where the stylesheet
-// reads it.
-const THEME_CYCLE = ["system", "light", "dark"];
-/** @type {Record<string, string>} */
-const THEME_MARK = {
-  system: "#mark-theme-system",
-  light: "#mark-theme-light",
-  dark: "#mark-theme-dark",
-};
-/** @type {Record<string, string>} */
-const THEME_LABEL = {
-  system: "Colour theme: follow system",
-  light: "Colour theme: light",
-  dark: "Colour theme: dark",
-};
-
-/** @param {string} theme */
-function applyTheme(theme) {
-  if (theme === "system") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.setAttribute("data-theme", theme);
-  els.themeIcon.setAttribute("href", THEME_MARK[theme]);
-  els.themeToggle.setAttribute("aria-label", THEME_LABEL[theme]);
-  els.themeToggle.title = THEME_LABEL[theme];
+// A saved choice overrides the system. Unknown values, including the old
+// "system" setting, leave the native select with no matching option.
+const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
+function reflectTheme() {
+  els.theme.value = document.documentElement.dataset.theme ?? (prefersLight.matches ? "light" : "dark");
 }
-
-const storedTheme = readStored(window, "lamp.theme");
-let theme = /** @type {string} */ (THEME_CYCLE.includes(/** @type {string} */ (storedTheme)) ? storedTheme : "system");
-applyTheme(theme);
-els.themeToggle.addEventListener("click", () => {
-  theme = THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length];
-  writeStored(window, "lamp.theme", theme);
-  applyTheme(theme);
+els.theme.value = readStored(window, "lamp.theme") ?? "";
+if (els.theme.value) document.documentElement.dataset.theme = els.theme.value;
+reflectTheme();
+prefersLight.addEventListener("change", reflectTheme);
+els.theme.addEventListener("change", () => {
+  document.documentElement.dataset.theme = els.theme.value;
+  writeStored(window, "lamp.theme", els.theme.value);
 });
 
 // The toolbar is sticky and wraps, so its height varies with viewport width.

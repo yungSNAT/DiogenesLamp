@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The viewer uses black and platinum with gold accents in dark mode and crimson in light mode. Demo covers use 2 flat colours and missing covers show the album title.
+- Choose Light, Dark or OLED in the viewer. OLED uses pure black and Dark uses onyx. The viewer follows the system theme until you choose one.
+- Demo covers use 2 flat colours and missing covers show the album title.
 
 ## 0.1.5 (2026-12-22)
 

@@ -9,7 +9,7 @@
    that changes them (including the media queries at the end of this file)
    must leave them readable from :root, and app.js re-reads them on resize. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --card-w: 220px;
   --card-h: 288px;
   --cover-h: 214px;
@@ -24,7 +24,7 @@
   /* Dark is the default because of the scene, not the category: this is read
      at a desk at night with the room lights down and the covers the only lit
      thing on the screen. */
-  --leaf: #000000;
+  --leaf: #2a2727;
   --leaf-2: #2a2727;
   --rule: #5b5b63;
   --rule-strong: #a8a8b4;
@@ -40,7 +40,7 @@
 
 /* A manual theme takes precedence over the system preference. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
+  :root:not([data-theme]) {
     color-scheme: light;
     --leaf: #e5e4e2;
     --leaf-2: #e5e4e2;
@@ -66,7 +66,10 @@
   --lift: 0 2px 4px rgb(0 0 0 / 0.10), 0 12px 28px rgb(0 0 0 / 0.12);
 }
 
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="oled"] {
+  --leaf: #000000;
+  --leaf-2: #000000;
+}
 
 :root {
   /* The parts nobody draws still carry the design. */
@@ -188,7 +191,7 @@ select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%235b5b63' stroke-width='1.2'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) select {
+  :root:not([data-theme]) select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 6'%3E%3Cpath d='M0.5 0.5L4.5 5 8.5 0.5' fill='none' stroke='%235b5b63' stroke-width='1.2'/%3E%3C/svg%3E");
   }
 }
@@ -212,9 +215,12 @@ button {
   padding: 6px 11px;
 }
 button:hover { border-color: var(--ink); }
-#theme-toggle { padding: 6px 8px; line-height: 0; }
+#theme {
+  width: auto; min-width: 0; padding: 6px 24px 6px 8px;
+  border: 1px solid var(--rule-strong); cursor: pointer;
+  background-color: var(--leaf-2); background-position: right 7px center;
+}
 #export-favs { display: inline-flex; align-items: center; gap: 6px; }
-#theme-toggle .mark { width: 17px; height: 17px; }
 #shops-toggle[aria-expanded="true"] {
   background: var(--accent); border-color: var(--accent); color: var(--on-accent);
 }
@@ -666,7 +672,9 @@ button:hover { border-color: var(--ink); }
   :root.group-view { --card-w: 300px; --card-h: 300px; --cover-h: 220px; --gap: 8px; }
   .band, .rules { padding: 7px 10px; }
   .chip-bar { padding: 5px 10px 7px; }
-  #status { order: 3; margin-left: 0; width: 100%; text-align: left; }
+  /* Keep the theme picker and the other controls together below the tally. */
+  #brand, #status { flex: 1 0 calc(50% - 5px); }
+  #theme { flex: 1 0 auto; }
   /* The mark carries the button on a phone; the name stays on the element,
      so nothing that reads the page loses it. */
   #export-favs .btn-label, #shortlist-toggle .btn-label { display: none; }

@@ -36,13 +36,15 @@ photographs.
 
 | Role | Dark | Light |
 | --- | --- | --- |
-| Page | Black `#000000` | Platinum `#E5E4E2` |
-| Header, panel and missing cover | Onyx `#2A2727` | Platinum `#E5E4E2` |
+| Page, header, panel and missing cover | Onyx `#2A2727` | Platinum `#E5E4E2` |
 | Lattice | `#5B5B63` | `#A8A8B4` |
 | Control edges and secondary text | `#A8A8B4` | `#5B5B63` |
 | Primary text and focus ring | Platinum `#E5E4E2` | Black `#000000` |
 | Selection, arrivals and marks | Bright gold `#FFD32A` | Crimson `#990024` |
 | Text on the accent | Black `#000000` | Platinum `#E5E4E2` |
+
+OLED uses pure black `#000000` for the page, header, panels and missing
+covers. All other colours match Dark.
 
 Test the text against both the page and the panel. A mark also needs a
 shape, label or change of line weight so it still reads in greyscale.

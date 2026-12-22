@@ -46,7 +46,7 @@ original Yupoo album for the detail photos.
 <p align="center">
   <img src="docs/images/viewer.png" width="100%" alt="DiogenesLamp with search, seller, category, age and sort filters above a grid of sample albums. Each card shows a two-colour cover or the album title, plus seller and price details.">
   <br>
-  <sub>The viewer on <code>main</code> with synthetic data from <code>lamp demo</code>. The v0.1.5 download uses the previous colours.</sub>
+  <sub>On <code>main</code>, choose Light, Dark or pure black OLED. The screenshot uses synthetic data from <code>lamp demo</code>. The v0.1.5 download uses the previous colours.</sub>
 </p>
 
 ## Install
