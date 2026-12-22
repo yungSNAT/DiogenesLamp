@@ -28,7 +28,7 @@ jobs:
       attestations: write # Record provenance and SBOM attestations for release assets.
       contents: write # Create the draft release, upload assets and publish it.
       id-token: write # Obtain the OIDC identity required to sign attestations.
-    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@ffbeffd5ff595b9b2fcaa885395ffb21108aaa2b # canaries.json current pin
+    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@20253333217c4307e6a2d64f265a69a3627b3d30 # canaries.json current pin
     with:
       artifact-stem: diogenes-lamp
       binary: lamp
