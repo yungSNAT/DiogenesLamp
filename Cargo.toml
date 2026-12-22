@@ -40,7 +40,7 @@ fixture-transport = []
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "wrap_help"] }
 clap_complete = "4"
 ctrlc = "3.5"
-fancy-regex = "0.21.0"
+fancy-regex = "0.22.0"
 flate2 = "1.1"
 getrandom = "0.4.3"
 idna = "1.1.0"
