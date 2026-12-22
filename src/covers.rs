@@ -297,6 +297,14 @@ fn resize_luma(w: usize, h: usize, pixels: &[u8], out_w: usize, out_h: usize) ->
     out
 }
 
+/// The first 12 digest bytes identify a thumbnail in the viewer cache.
+pub(crate) fn thumb_version(data: &[u8]) -> String {
+    Sha256::digest(data)[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// thumb_version (content digest), cover_hash (difference hash) and
 /// cover_crop_hash (crop-tolerant multi-window perceptual hash).
 pub fn cover_facts(path: &Path) -> Map {
@@ -310,13 +318,7 @@ pub fn cover_facts(path: &Path) -> Map {
     let Ok(data) = std::fs::read(path) else {
         return result;
     };
-    let digest = Sha256::digest(&data);
-    let version: String = digest
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>()[..24]
-        .to_string();
-    result.insert("thumb_version".into(), version.into());
+    result.insert("thumb_version".into(), thumb_version(&data).into());
     result.insert("cover_hash".into(), "".into());
     result.insert("cover_crop_hash".into(), "".into());
     let Ok(opened) = open(path) else {

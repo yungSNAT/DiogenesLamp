@@ -977,7 +977,7 @@ fn demo_in(args: &Args, name: crate::errors::Result<String>) -> i32 {
             return 1;
         }
     };
-    let code = match crate::demo::write(&dir, DEMO_SELLERS, DEMO_ALBUMS, DEMO_ALBUMS) {
+    let code = match crate::demo::write_interactive(&dir, DEMO_SELLERS, DEMO_ALBUMS) {
         Ok(covers) => {
             if let Err(e) = out::out(&format!(
                 "demo catalogue: {DEMO_SELLERS} sellers x {DEMO_ALBUMS} albums ({covers} covers) in {}; removed when you stop",

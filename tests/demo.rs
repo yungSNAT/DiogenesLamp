@@ -132,6 +132,7 @@ fn demo_serves_synthetic_data_and_writes_nowhere_near_named_data() {
     let port = free_port();
     let mut child = demo(&dirs, &port).spawn().unwrap();
     let index = get(&mut child, &port, "/data/index.json");
+    let cover = get(&mut child, &port, "/data/thumbs/demo-0.png?v=demo");
     let made = entries(&dirs.temp);
     child.kill().unwrap();
     let output = child.wait_with_output().unwrap();
@@ -139,11 +140,14 @@ fn demo_serves_synthetic_data_and_writes_nowhere_near_named_data() {
 
     assert!(index.starts_with("HTTP/1.0 200"), "{index}");
     assert!(index.contains("\"demoseller4\""), "{index}");
+    assert!(cover.starts_with("HTTP/1.0 200"));
+    assert!(cover.contains("Cache-Control: public, max-age=86400"));
     assert_eq!(made.len(), 1, "{made:?}");
     assert!(made[0].starts_with("lamp-demo-"), "{made:?}");
     let demo_dir = dirs.temp.join(&made[0]);
     assert!(demo_dir.join("index.json").is_file());
     assert_eq!(entries(&demo_dir.join("catalog")).len(), 5);
+    assert_shared_covers(&demo_dir);
     assert!(
         entries(&dirs.named).is_empty(),
         "demo wrote beside the named --data"
@@ -157,6 +161,39 @@ fn demo_serves_synthetic_data_and_writes_nowhere_near_named_data() {
         "{stdout}"
     );
     assert!(stdout.contains("serving on http://127.0.0.1:"), "{stdout}");
+}
+
+fn assert_shared_covers(dir: &Path) {
+    use sha2::{Digest, Sha256};
+
+    let mut versions = std::collections::HashMap::new();
+    for file in entries(&dir.join("thumbs")) {
+        let path = format!("thumbs/{file}");
+        let bytes = std::fs::read(dir.join(&path)).unwrap();
+        let digest: String = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        versions.insert(path, digest[..24].to_owned());
+    }
+    assert_eq!(versions.len(), 8);
+    let mut covered = 0;
+    for seller in 0..5 {
+        let path = dir.join(format!("catalog/demoseller{seller}.json"));
+        let shard: serde_json::Value = serde_json::from_str(&common::read(&path)).unwrap();
+        for (i, record) in shard["albums"].as_array().unwrap().iter().enumerate() {
+            if i.is_multiple_of(3) {
+                assert_eq!(record["thumb"], "");
+                assert!(record.get("thumb_version").is_none());
+            } else {
+                let path = format!("thumbs/demo-{}.png", (seller + i) % 8);
+                assert_eq!(record["thumb"], path);
+                assert_eq!(record["thumb_version"], versions[&path]);
+                covered += 1;
+            }
+        }
+    }
+    assert_eq!(covered, 6665);
 }
 
 #[test]
@@ -204,6 +241,8 @@ fn demo_covers_have_two_flat_colours_and_no_intermediate_hues() {
     let root = common::tmp();
     assert_eq!(lamp::demo::write(root.path(), 1, 24, 24).unwrap(), 16);
     let thumbs = root.path().join("thumbs/demoseller0");
+    assert_eq!(entries(&thumbs).len(), 16);
+    assert!(thumbs.join("10000001.png").is_file());
     for name in entries(&thumbs) {
         let cover = image::open(thumbs.join(name)).unwrap().to_rgb8();
         let top = cover.get_pixel(0, 0);
