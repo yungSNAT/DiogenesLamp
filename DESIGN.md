@@ -12,7 +12,7 @@ reason the form survived: the page is apparatus, the specimens are the subject.
 
 DiogenesLamp is tens of thousands of cover photographs judged at a glance, so
 it inherits that discipline literally. The chrome is 2 inks on one ground.
-Every colour a visitor sees comes from the covers themselves. There are no
+The covers carry the visual detail. There are no
 rounded corners, no shadows on the leaf, and no card containers: the rules are
 printed once across the page as a background, and the windows are cut into it.
 
@@ -30,47 +30,26 @@ shadows, a single warm accent, and a sticky pill-shaped filter bar.
 
 ## Colours
 
-Neutrals plus one accent, because the visitor came to operate. The ground is
-dark by default from the use scene, not the category: this is read at a desk
-at night with the room lights down and the covers the only lit thing on the
-screen. The light leaf is a cool printed stock, deliberately not a warm cream.
+Use the same palette for the viewer, its icons and the project artwork.
+The viewer uses one accent per theme. Keep the original colours of catalogue
+photographs.
 
-### Primary
+| Role | Dark | Light |
+| --- | --- | --- |
+| Page, header, panel and missing cover | Onyx `#2A2727` | Platinum `#E5E4E2` |
+| Lattice | `#5B5B63` | `#A8A8B4` |
+| Control edges and secondary text | `#A8A8B4` | `#5B5B63` |
+| Primary text and focus ring | Platinum `#E5E4E2` | Black `#000000` |
+| Selection, arrivals and marks | Bright gold `#FFD32A` | Crimson `#990024` |
+| Text on the accent | Black `#000000` | Platinum `#E5E4E2` |
 
-- **Second Ink** (`#ff6a4d` dark / `#b8301a` light): the correction ink of a
-  printed catalogue. It carries arrivals, the matched span of a query, the
-  mounted corner, the checked mark, the load rule, the caret and the selection.
-  Nothing decorative ever wears it.
+OLED uses pure black `#000000` for the page, header, panels and missing
+covers. All other colours match Dark.
 
-### Neutral
-
-- **Leaf** (`#0e1013` dark / `#e7e9ec` light): the page. Body ground and the
-  window ground behind a cover that failed to load.
-- **Leaf Raised** (`#14171b` / `#f3f5f7`): the head band and the shops panel,
-  the 2 surfaces that sit above the page rather than on it.
-- **Rule** (`#262c33` / `#c8ced5`): the printed lattice, the hairline under a
-  window, the box around a purchase mark.
-- **Rule Strong** (`#3a434d` / `#9aa4ae`): the border of a labelled button,
-  the head band's rule, the panel and dialog frames, the scrollbar thumb.
-  At 1.79:1 to 2.32:1 it is too faint to be the only sign of a control.
-- **Ink** (`#e9ebee` / `#14171b`): titles, control text, the focus ring, a
-  hovered field's baseline or mark box.
-- **Ink Faint** (`#9aa3ad` / `#545c66`): sellers, tallies, purchase marks,
-  placeholders, and the edges that alone show a control is there: the
-  baseline under a form field, the mark box, the preview form's fields. Both
-  values clear 4.5:1 on their own leaf, and at least 5.57:1 on either leaf.
-
-### Named colour rules
-
-**The Two Ink Rule.** The chrome uses the leaf, the ink and one second ink.
-Every other colour on the screen is a photograph. A platform that wants its
-own brand colour, a status that wants amber, a category that wants a hue: all
-of them are refused, and the state finds a shape instead.
-
-**The Cover Sovereignty Rule.** Only functional marks belong over a cover.
-Current cards use the arrival tag, price figure and corner mount. Adding a
-fourth requires removing one. The retained duplicate-count mark does not
-appear after newest-listing selection.
+Test the text against both the page and the panel. A mark also needs a
+shape, label or change of line weight so it still reads in greyscale.
+Keep the arrival tag, price and folded corner as the only marks over
+a cover. Demo covers pair 2 solid colours with a diagonal edge.
 
 ## Typography
 
@@ -148,7 +127,7 @@ physically sits above the page, and it is the one element that casts a shadow.
 ### Shadow vocabulary
 
 - **Lift** (`0 2px 4px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.38)` dark;
-  `0 2px 4px rgb(16 20 30 / 0.10), 0 12px 28px rgb(16 20 30 / 0.12)` light):
+  `0 2px 4px rgb(0 0 0 / 0.10), 0 12px 28px rgb(0 0 0 / 0.12)` light):
   the slide-over panel only.
 
 ### Named elevation rules
@@ -180,10 +159,8 @@ kept and filled solid in the second ink when it is.
   offset so the ring lands in the gutter rather than over the cover. It never
   moves or grows: a transform here fights the transform that places it.
 - **Cover.** Fills its window edge to edge with a 1px rule beneath. Behind it
-  sits a titled colour block on a stable per-album hue, shown when Yupoo has
-  no cover at all. The hue is set through the CSSOM, never as a style
-  attribute: the page is served under a policy with no `unsafe-inline`, so a
-  style attribute in parsed markup is dropped.
+  sits the album title on the neutral panel background. It remains visible
+  when an album has no cover or its image fails to load.
 - **Caption.** A clamped title, then a mono line of seller and purchase marks.
   The marks keep their width and the seller name gives way, because a
   truncated seller is readable and a mark clipped mid-word is not. On narrow
@@ -204,9 +181,8 @@ kept and filled solid in the second ink when it is.
   rate preferences; a converted price prints in the existing price figure's
   footprint, marked ≈ with its currency code, never as a new mark on the cover.
 - **Form field.** A baseline rule rather than a box, thickening into the
-  second ink on focus. The baseline alone differs from the faint resting
-  baseline at only 1.11:1 to 1.12:1, so a focused field also carries the
-  shared ink focus ring. Selects carry a drawn caret as a data URI rather than
+  second ink on focus. A focused field also carries the shared ink focus
+  ring. Selects carry a drawn caret as a data URI rather than
   the platform arrow.
 - **Mark box.** The checkbox toggles are a ruled square with a drawn tick;
   the native input stays in the accessibility tree and keeps the keyboard, and

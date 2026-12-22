@@ -236,15 +236,41 @@ fn contrast(a: &str, b: &str) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// Each theme's tokens: dark from `:root`, light overriding it.
-fn themes(css: &str) -> [(&'static str, HashMap<String, String>); 2] {
+/// Light and OLED override the dark defaults.
+fn themes(css: &str) -> [(&'static str, HashMap<String, String>); 3] {
     let dark = colour_tokens(css, ":root");
     let mut light = dark.clone();
     light.extend(colour_tokens(css, r#":root[data-theme="light"]"#));
-    [("dark", dark), ("light", light)]
+    let mut oled = dark.clone();
+    oled.extend(colour_tokens(css, r#":root[data-theme="oled"]"#));
+    [("light", light), ("dark", dark), ("oled", oled)]
 }
 
-/// `token` against both leaves in both themes, at 3:1 or more.
+#[test]
+fn theme_picker_offers_platinum_onyx_and_pure_black_surfaces() {
+    let html = viewer_file("index.html");
+    let picker = html
+        .split_once(r#"<select id="theme""#)
+        .unwrap()
+        .1
+        .split_once("</select>")
+        .unwrap()
+        .0;
+    assert!(picker.contains(r#"aria-label="Colour theme""#));
+    assert!(picker.contains(r#"<option value="" hidden disabled>Auto</option>"#));
+    assert!(html.contains(r#"aria-label="Use system theme""#));
+    for ((theme, colours), background) in themes(&viewer_file("style.css"))
+        .into_iter()
+        .zip(["#e5e4e2", "#2a2727", "#000000"])
+    {
+        assert!(picker.contains(&format!(r#"value="{theme}""#)));
+        for surface in ["--leaf", "--leaf-2"] {
+            assert_eq!(colours[surface], background, "{theme} {surface}");
+        }
+    }
+}
+
+/// `token` against both leaves in each theme, at 3:1 or more.
 fn assert_clears_3_to_1(css: &str, name: &str, token: &str) {
     for (theme, palette) in themes(css) {
         for ground in ["--leaf", "--leaf-2"] {
@@ -257,10 +283,40 @@ fn assert_clears_3_to_1(css: &str, name: &str, token: &str) {
     }
 }
 
+#[test]
+fn viewer_colours_and_icons_use_the_catalogue_palette() {
+    let hex = Regex::new(r"(?i)(?:#|%23)([a-f0-9]{3,8})\b").unwrap();
+    for name in ["style.css", "index.html", "manifest.json"] {
+        let source = viewer_file(name);
+        for colour in hex.captures_iter(&source) {
+            assert!(
+                matches!(
+                    colour[1].to_ascii_lowercase().as_str(),
+                    "000000" | "e5e4e2" | "2a2727" | "5b5b63" | "a8a8b4" | "ffd32a" | "990024"
+                ),
+                "{name} uses {}",
+                &colour[0]
+            );
+        }
+        assert!(!source.contains("hsl("), "{name} uses generated hues");
+    }
+    for (theme, colours) in themes(&viewer_file("style.css")) {
+        for token in ["--ink", "--ink-2", "--accent"] {
+            for ground in ["--leaf", "--leaf-2"] {
+                assert!(
+                    contrast(&colours[token], &colours[ground]) >= 4.5,
+                    "{theme} {token}"
+                );
+            }
+        }
+        assert!(contrast(&colours["--on-accent"], &colours["--accent"]) >= 4.5);
+    }
+}
+
 // WCAG 1.4.11: an edge that is the only sign of a control needs 3:1 against
 // what it sits on. Fields and mark boxes sit on the leaf and the raised leaf.
 #[test]
-fn control_edges_clear_3_to_1_on_both_leaves_in_both_themes() {
+fn control_edges_clear_3_to_1_on_both_leaves_in_all_themes() {
     let css = viewer_file("style.css");
     let edges = [
         (
@@ -289,8 +345,7 @@ fn control_edges_clear_3_to_1_on_both_leaves_in_both_themes() {
     }
 }
 
-// The red focused baseline is about 1.1:1 against the faint resting one, so a
-// focused field must keep the shared focus ring, which must clear 3:1.
+// The baseline alone cannot signal focus. Keep the shared focus ring.
 #[test]
 fn a_focused_field_keeps_the_shared_focus_ring() {
     let css = viewer_file("style.css");

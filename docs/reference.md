@@ -294,7 +294,13 @@ album under the cursor, and `f` keeps it. Ctrl/Cmd and Alt combinations keep
 their browser actions, including Find, Print and Back. The cursor scrolls the grid to
 follow itself, so it works the same at album 12 and album 40,000.
 
-The theme button cycles system, light and dark. Every control is labelled,
+Choose **Light**, **Dark** or **OLED** from **Colour theme**. Dark uses onyx.
+OLED uses pure black for the page, toolbar, panels and missing covers.
+**Auto** follows your system until you choose a theme. The viewer remembers
+your choice in this browser for the same viewer address. Select the reset
+arrow beside the theme to follow your system again.
+
+Every control is labelled,
 Escape closes the preview or shops panel, and a skip link jumps
 past the head band to the grid.
 

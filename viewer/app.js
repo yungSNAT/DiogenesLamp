@@ -80,8 +80,8 @@ const els = {
   noteDismiss: document.getElementById("load-note-dismiss"),
   shopsPanel: document.getElementById("shops-panel"),
   shopsToggle: document.getElementById("shops-toggle"),
-  themeToggle: document.getElementById("theme-toggle"),
-  themeIcon: document.getElementById("theme-icon"),
+  theme: document.getElementById("theme"),
+  themeReset: document.getElementById("theme-reset"),
   shortlistToggle: document.getElementById("shortlist-toggle"),
   shortlistCount: document.getElementById("shortlist-count"),
   shortcutsToggle: document.getElementById("shortcuts-toggle"),
@@ -644,19 +644,6 @@ function escapeAttr(value) {
   return escapeHtml(value ?? "").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-// Stable hue per album, so a cover-less card keeps the same colour across
-// reloads and neighbouring cards rarely match. Any cheap string hash does;
-// this is FNV-1a folded onto the colour wheel.
-/** @param {string} seed */
-function coverHue(seed) {
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return Math.abs(hash) % 360;
-}
-
 /** @param {import("./controller-types.js").ViewerAlbum} album */
 function thumbVersion(album) {
   return encodeURIComponent(album.thumb_version || album.date_modified || album.updated_at || "");
@@ -805,12 +792,6 @@ function makeCard(album, isShortlisted) {
     // else, so the date earns its place there and only there.
     (state.view.groupKey ? `<span class="posted">${escapeHtml(postedOn(album))}</span>` : "") +
     `</div>`;
-  // The stylesheet reads the hue from a custom property, and it is set here
-  // rather than in the markup above: the page is served under a policy with
-  // no unsafe-inline, so a style attribute written into parsed HTML never
-  // applies. Setting the property through the CSSOM is not inline style and
-  // is unaffected.
-  /** @type {HTMLElement} */ (card.firstElementChild).style.setProperty("--cover-hue", String(coverHue(album.id)));
   /** @type {HTMLButtonElement} */ (card.querySelector(".fav-btn")).appendChild(drawnMark("mark-mount"));
   /** @type {HTMLButtonElement} */ (card.querySelector(".shortlist-btn")).appendChild(drawnMark("mark-shortlist"));
   refreshCardTitle(card, album, markQuery);
@@ -1470,39 +1451,29 @@ els.noteDismiss.addEventListener("click", () => {
   els.search.focus();
 });
 
-// Theme: system, then an explicit light or dark that overrides it. Stored so
-// the choice survives a reload, and reflected on <html> where the stylesheet
-// reads it.
-const THEME_CYCLE = ["system", "light", "dark"];
-/** @type {Record<string, string>} */
-const THEME_MARK = {
-  system: "#mark-theme-system",
-  light: "#mark-theme-light",
-  dark: "#mark-theme-dark",
-};
-/** @type {Record<string, string>} */
-const THEME_LABEL = {
-  system: "Colour theme: follow system",
-  light: "Colour theme: light",
-  dark: "Colour theme: dark",
-};
-
-/** @param {string} theme */
-function applyTheme(theme) {
-  if (theme === "system") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.setAttribute("data-theme", theme);
-  els.themeIcon.setAttribute("href", THEME_MARK[theme]);
-  els.themeToggle.setAttribute("aria-label", THEME_LABEL[theme]);
-  els.themeToggle.title = THEME_LABEL[theme];
+// The select rejects unknown values, including the old "system" setting.
+// Leave Auto distinct so even choosing the current system colour saves it.
+function reflectTheme() {
+  const theme = els.theme.value;
+  if (theme) {
+    document.documentElement.dataset.theme = theme;
+  } else {
+    els.theme.value = "";
+    delete document.documentElement.dataset.theme;
+  }
+  els.themeReset.hidden = !theme;
 }
-
-const storedTheme = readStored(window, "lamp.theme");
-let theme = /** @type {string} */ (THEME_CYCLE.includes(/** @type {string} */ (storedTheme)) ? storedTheme : "system");
-applyTheme(theme);
-els.themeToggle.addEventListener("click", () => {
-  theme = THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length];
-  writeStored(window, "lamp.theme", theme);
-  applyTheme(theme);
+function saveTheme() {
+  reflectTheme();
+  writeStored(window, "lamp.theme", els.theme.value);
+}
+els.theme.value = readStored(window, "lamp.theme") ?? "";
+reflectTheme();
+els.theme.addEventListener("change", saveTheme);
+els.themeReset.addEventListener("click", () => {
+  els.theme.value = "";
+  saveTheme();
+  els.theme.focus();
 });
 
 // The toolbar is sticky and wraps, so its height varies with viewport width.
