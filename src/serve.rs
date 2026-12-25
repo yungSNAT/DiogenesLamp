@@ -583,4 +583,51 @@ mod tests {
         }
         assert!(hash_shard(&mut FailRead).is_err());
     }
+
+    #[test]
+    fn shard_etag_for_skips_caching_changed_or_older_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seller.json");
+        std::fs::write(&path, br#"{"v":1}"#).unwrap();
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let len = 7u64;
+        let (server, _client) = connected_pair();
+        let shard_cache = ShardCache::default();
+        let shard_hashes = AtomicUsize::new(0);
+        let handler = Handler {
+            viewer: &Viewer::Embedded,
+            data_dir: dir.path(),
+            stream: &server,
+            path: String::new(),
+            command: "GET".into(),
+            request_version: "HTTP/1.0".into(),
+            headers: Vec::new(),
+            status: 0,
+            shard_etag: None,
+            shard_cache: &shard_cache,
+            shard_hashes: &shard_hashes,
+            buffer: Vec::new(),
+            write_failed: false,
+        };
+        let mut file = std::fs::File::open(&path).unwrap();
+        assert!(
+            handler
+                .shard_etag_for(&path, &mut file, len + 1, mtime)
+                .is_some()
+        );
+        assert!(shard_cache.lock().unwrap().is_empty());
+        let expected = handler
+            .shard_etag_for(&path, &mut file, len, mtime)
+            .unwrap();
+        assert_eq!(shard_cache.lock().unwrap().len(), 1);
+        let older = mtime - Duration::from_secs(10);
+        assert!(
+            handler
+                .shard_etag_for(&path, &mut file, len, older)
+                .is_some()
+        );
+        let kept = shard_cache.lock().unwrap();
+        assert_eq!(kept.get(&path).unwrap().modified, mtime);
+        assert_eq!(kept.get(&path).unwrap().etag, expected);
+    }
 }

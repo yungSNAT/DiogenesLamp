@@ -171,9 +171,9 @@ impl Handler<'_> {
         false
     }
 
-    fn shard_etag_for(
+    pub(super) fn shard_etag_for(
         &self,
-        shard: PathBuf,
+        shard: &Path,
         file: &mut std::fs::File,
         len: u64,
         modified: SystemTime,
@@ -182,7 +182,7 @@ impl Handler<'_> {
             .shard_cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&shard)
+            .get(shard)
             .filter(|tag| tag.len == len && tag.modified == modified)
             .map(|tag| tag.etag.clone());
         if let Some(etag) = cached {
@@ -200,9 +200,9 @@ impl Handler<'_> {
                 .shard_cache
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if cache.get(&shard).is_none_or(|old| old.modified <= modified) {
+            if cache.get(shard).is_none_or(|old| old.modified <= modified) {
                 cache.insert(
-                    shard,
+                    shard.to_path_buf(),
                     ShardTag {
                         len,
                         modified,
@@ -282,30 +282,29 @@ impl Handler<'_> {
                 && let Ok(mut file) = std::fs::File::open(&shard)
                 && let Ok(meta) = file.metadata()
                 && let Ok(modified) = meta.modified()
+                && let Some(etag) = self.shard_etag_for(&shard, &mut file, meta.len(), modified)
             {
                 let len = meta.len();
-                if let Some(etag) = self.shard_etag_for(shard, &mut file, len, modified) {
-                    self.shard_etag = Some(etag.clone());
-                    let validators = self.header("If-None-Match").unwrap_or("").to_string();
-                    let matched = validators.split(',').any(|v| {
-                        let v = pystr::strip(v);
-                        let v = v.strip_prefix("W/").unwrap_or(v);
-                        v == "*" || v == etag
-                    });
-                    if matched {
-                        self.send_response(304, None);
-                        self.end_headers();
-                        return;
-                    }
-                    self.send_response(200, None);
-                    self.send_header("Content-Type", "application/json");
-                    self.send_header("Content-Length", &len.to_string());
+                self.shard_etag = Some(etag.clone());
+                let validators = self.header("If-None-Match").unwrap_or("").to_string();
+                let matched = validators.split(',').any(|v| {
+                    let v = pystr::strip(v);
+                    let v = v.strip_prefix("W/").unwrap_or(v);
+                    v == "*" || v == etag
+                });
+                if matched {
+                    self.send_response(304, None);
                     self.end_headers();
-                    if self.command != "HEAD" && !self.write_failed {
-                        let _ = stream_by_deadline(self.stream, &mut file, len);
-                    }
                     return;
                 }
+                self.send_response(200, None);
+                self.send_header("Content-Type", "application/json");
+                self.send_header("Content-Length", &len.to_string());
+                self.end_headers();
+                if self.command != "HEAD" && !self.write_failed {
+                    let _ = stream_by_deadline(self.stream, &mut file, len);
+                }
+                return;
             }
         }
         self.simple_send_head();
