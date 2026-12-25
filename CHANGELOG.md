@@ -7,6 +7,7 @@
 - `lamp scrape` now reads a long run of digits before a word that starts like a currency once instead of from each digit in turn, and names a debug copy of a page only when it saved one.
 - `lamp restore` now refuses a snapshot whose declared member sizes are too large to add up. Before, the total could wrap round and pass the 256 MB limit.
 - `lamp snapshot`, `lamp restore` and `lamp prepare-covers` now stop with the system's error when `catalog/` or `runs/` cannot be listed, instead of saving a snapshot without its files, and when the system gives no random bytes for the snapshot's name.
+- `lamp` now says a catalogue is already in use only when another process holds its lock. Any other lock failure, such as a file system without locks, gives the system's error.
 - `lamp scrape` now treats HTTP 567 responses as immediate non-retryable blocks (counting towards the 3-block abort and thumbnail disable limits) and aborts a seller after 10 consecutive album fetch failures without confirming missing albums as gone on a short listing.
 - `lamp serve` and `lamp demo` now reject `/data/` paths containing backslashes, colons, leading slashes after `/data/`, null bytes or escaping parent segments before path resolution, refuse cross-site `/data/` requests, cache catalogue shard ETags by file path, size and modification time, and stream shard responses in chunks instead of loading entire files into memory.
 - `lamp scrape --rps` now requires at least `1e-9` requests per second, and `RateLimiter` and `SystemClock::sleep` clamp extreme intervals to finite durations.
