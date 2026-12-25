@@ -120,7 +120,9 @@ fn is_global_route(ip: Ip) -> bool {
             if (v >> 32) == 0x0064_ff9b_0000_0000_0000_0000 {
                 return ipaddr::v4_is_global(v as u32);
             }
-            true
+            // 2000::/3 is the only global unicast space; `ipaddress` also
+            // passes site-local, IPv4-compatible and multicast addresses.
+            v >> 125 == 1
         }
     }
 }
