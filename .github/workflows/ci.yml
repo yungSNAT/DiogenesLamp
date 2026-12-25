@@ -91,7 +91,10 @@ jobs:
           name: ${{ matrix.os == 'ubuntu-latest' && 'coverage-rust' || 'coverage-rust-windows' }}
           path: coverage-rust.lcov
           retention-days: 1
-      - run: cargo build --locked --release
+      # Nothing in CI reads target/release/lamp; keep release compilation on main,
+      # manual runs and release.yml instead of repeating it on every PR matrix leg.
+      - if: github.event_name != 'pull_request'
+        run: cargo build --locked --release
 
   # A test reads the README, and release gates require fresh Linux and Windows
   # results. Only reuse the other platforms after a successful main push.
