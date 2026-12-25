@@ -170,13 +170,18 @@ fn downloads_refuse_what_is_not_a_whole_image() {
 #[test]
 fn downloads_report_blocks_and_give_up_after_server_errors() {
     let dir = common::tmp();
-    let (client, _, _) = make_client(global, vec![Ok(FakeResponse::new(403, b"", &[]))]);
-    let result = client.download(
-        "https://images.example/a.png",
-        &dir.path().join("a.png"),
-        None,
-    );
-    assert!(matches!(result, Err(FetchError::Blocked(403))));
+    for status in [403, 567] {
+        let (client, calls, clock) =
+            make_client(global, vec![Ok(FakeResponse::new(status, b"", &[]))]);
+        let result = client.download(
+            "https://images.example/a.png",
+            &dir.path().join("a.png"),
+            None,
+        );
+        assert!(matches!(result, Err(FetchError::Blocked(s)) if s == status));
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert!(clock.sleeps().is_empty());
+    }
     let failures = (0..RETRIES)
         .map(|_| Ok(FakeResponse::new(500, b"", &[])))
         .collect();

@@ -143,7 +143,7 @@ fn a_hostile_retry_after_is_capped() {
 
 #[test]
 fn retry_after_is_final_or_ignored_where_it_does_not_apply() {
-    for (status, value) in [(429, "soon"), (429, "-5"), (403, "7")] {
+    for (status, value) in [(429, "soon"), (429, "-5"), (403, "7"), (567, "7")] {
         let (client, calls, clock) = make_client(global, vec![with_retry_after(status, value)]);
         assert_eq!(
             client.get("https://x.example/", None).err(),
@@ -152,6 +152,13 @@ fn retry_after_is_final_or_ignored_where_it_does_not_apply() {
         assert_eq!(calls.lock().unwrap().len(), 1);
         assert!(clock.sleeps().is_empty());
     }
+    let (client, calls, clock) = make_client(global, vec![Ok(FakeResponse::new(567, b"", &[]))]);
+    assert_eq!(
+        client.get("https://x.example/", None).err(),
+        Some(FetchError::Blocked(567))
+    );
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert!(clock.sleeps().is_empty());
     let (client, _, clock) = make_client(global, vec![with_retry_after(500, "7"), ok()]);
     assert_eq!(client.get("https://x.example/", None).unwrap().status, 200);
     assert_eq!(clock.sleeps(), [1.0]);
