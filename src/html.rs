@@ -6,6 +6,7 @@
 use crate::pystr;
 use crate::pytables;
 use indexmap::IndexMap;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 mod builder;
@@ -128,30 +129,37 @@ pub fn parse(html: &str) -> Document {
     }
 }
 
-/// One compound selector: optional tag, classes, attribute equalities.
-#[derive(Debug, Default)]
-struct Compound {
-    tag: Option<String>,
-    classes: Vec<String>,
-    attrs: Vec<(String, String)>,
+fn lowercase_cow(s: &str) -> Cow<'_, str> {
+    if s.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) {
+        Cow::Borrowed(s)
+    } else {
+        Cow::Owned(s.to_lowercase())
+    }
 }
 
-fn parse_selector(selector: &str) -> Vec<Compound> {
+/// One compound selector: optional tag, classes, attribute equalities.
+#[derive(Debug, Default)]
+struct Compound<'a> {
+    tag: Option<Cow<'a, str>>,
+    classes: Vec<&'a str>,
+    attrs: Vec<(Cow<'a, str>, &'a str)>,
+}
+
+fn parse_selector(selector: &str) -> Vec<Compound<'_>> {
     selector
         .split(',')
         .map(|part| {
-            let part = part.trim();
+            let mut rest = part.trim();
             let mut compound = Compound::default();
-            let mut rest = part;
             let tag_len = rest.find(['.', '[']).unwrap_or(rest.len());
             if tag_len > 0 {
-                compound.tag = Some(rest[..tag_len].to_lowercase());
+                compound.tag = Some(lowercase_cow(&rest[..tag_len]));
             }
             rest = &rest[tag_len..];
             while !rest.is_empty() {
                 if let Some(after) = rest.strip_prefix('.') {
                     let len = after.find(['.', '[']).unwrap_or(after.len());
-                    compound.classes.push(after[..len].to_string());
+                    compound.classes.push(&after[..len]);
                     rest = &after[len..];
                 } else if let Some(after) = rest.strip_prefix('[') {
                     let close = after.find(']').unwrap_or(after.len());
@@ -160,7 +168,7 @@ fn parse_selector(selector: &str) -> Vec<Compound> {
                         .unwrap_or((&after[..close], ""));
                     compound
                         .attrs
-                        .push((name.to_lowercase(), value.trim_matches('"').to_string()));
+                        .push((lowercase_cow(name), value.trim_matches('"')));
                     rest = after.get(close + 1..).unwrap_or("");
                 } else {
                     break;
@@ -214,37 +222,52 @@ impl Document {
             .map(|(_, v)| v.as_str())
     }
 
-    fn classes(&self, id: NodeId) -> Vec<&str> {
-        self.element(id)
-            .and_then(|(_, attrs)| attrs.iter().find(|(k, _)| k == "class"))
-            .map(|(_, v)| v.split(pystr::is_space).filter(|s| !s.is_empty()).collect())
-            .unwrap_or_default()
-    }
-
-    fn matches(&self, id: NodeId, compound: &Compound) -> bool {
+    fn matches(&self, id: NodeId, compound: &Compound<'_>) -> bool {
         let Some((name, attrs)) = self.element(id) else {
             return false;
         };
         if compound.tag.as_deref().is_some_and(|t| t != name) {
             return false;
         }
-        let classes = self.classes(id);
-        if !compound
-            .classes
-            .iter()
-            .all(|c| classes.contains(&c.as_str()))
-        {
-            return false;
+        if !compound.classes.is_empty() {
+            let Some((_, class_value)) = attrs.iter().find(|(k, _)| k == "class") else {
+                return false;
+            };
+            let has_all_classes = compound.classes.iter().all(|&wanted| {
+                !wanted.is_empty() && class_value.split(pystr::is_space).any(|tok| tok == wanted)
+            });
+            if !has_all_classes {
+                return false;
+            }
         }
         compound.attrs.iter().all(|(key, want)| {
-            attrs.iter().find(|(k, _)| k == key).is_some_and(|(_, v)| {
-                if key == "type" {
-                    type_value_matches(v, want)
-                } else {
-                    v == want
-                }
-            })
+            let key: &str = key;
+            let want: &str = want;
+            attrs
+                .iter()
+                .find(|(k, _)| k.as_str() == key)
+                .is_some_and(|(_, v)| {
+                    if key == "type" {
+                        type_value_matches(v, want)
+                    } else {
+                        v.as_str() == want
+                    }
+                })
         })
+    }
+
+    /// Calls `visit` on every node below `id` in document order, stopping early
+    /// when `visit` returns `true`. Iterative, because scraped pages choose the
+    /// nesting depth.
+    fn find_descendant(&self, id: NodeId, mut visit: impl FnMut(NodeId) -> bool) -> Option<NodeId> {
+        let mut pending: Vec<NodeId> = self.nodes[id].children.iter().rev().copied().collect();
+        while let Some(node) = pending.pop() {
+            if visit(node) {
+                return Some(node);
+            }
+            pending.extend(self.nodes[node].children.iter().rev());
+        }
+        None
     }
 
     /// Every node below `id` in document order. Iterative, because scraped
@@ -260,15 +283,20 @@ impl Document {
     /// `scope.select(selector)`.
     pub fn select(&self, scope: NodeId, selector: &str) -> Vec<NodeId> {
         let compounds = parse_selector(selector);
-        let mut all = Vec::new();
-        self.descendants(scope, &mut all);
-        all.into_iter()
-            .filter(|&id| compounds.iter().any(|c| self.matches(id, c)))
-            .collect()
+        let mut out = Vec::new();
+        self.find_descendant(scope, |id| {
+            if compounds.iter().any(|c| self.matches(id, c)) {
+                out.push(id);
+            }
+            false
+        });
+        out
     }
 
+    /// `scope.select_one(selector)`, stopping at the first match in document order.
     pub fn select_one(&self, scope: NodeId, selector: &str) -> Option<NodeId> {
-        self.select(scope, selector).into_iter().next()
+        let compounds = parse_selector(selector);
+        self.find_descendant(scope, |id| compounds.iter().any(|c| self.matches(id, c)))
     }
 
     /// `tag.get_text(separator, strip=strip)`.
@@ -445,5 +473,128 @@ mod tests {
         assert_eq!(doc.attr(first, "class"), None);
         let td = doc.select_one(doc.root(), "td").unwrap();
         assert_eq!(doc.attr(td, "headers"), None);
+    }
+
+    fn reference_select(doc: &Document, scope: NodeId, selector: &str) -> Vec<NodeId> {
+        let compounds = parse_selector(selector);
+        let mut all = Vec::new();
+        doc.descendants(scope, &mut all);
+        all.into_iter()
+            .filter(|&id| {
+                let Some((name, attrs)) = doc.element(id) else {
+                    return false;
+                };
+                let classes: Vec<&str> = attrs
+                    .iter()
+                    .find(|(k, _)| k == "class")
+                    .map(|(_, v)| v.split(pystr::is_space).filter(|s| !s.is_empty()).collect())
+                    .unwrap_or_default();
+                compounds.iter().any(|c| {
+                    c.tag.as_deref().is_none_or(|t| t == name)
+                        && c.classes.iter().all(|cls| classes.contains(cls))
+                        && c.attrs.iter().all(|(key, want)| {
+                            let key: &str = key;
+                            let want: &str = want;
+                            attrs
+                                .iter()
+                                .find(|(k, _)| k.as_str() == key)
+                                .is_some_and(|(_, v)| {
+                                    if key == "type" {
+                                        type_value_matches(v, want)
+                                    } else {
+                                        v.as_str() == want
+                                    }
+                                })
+                        })
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn select_and_select_one_match_reference() {
+        let html = concat!(
+            "<div id='outer' class='card  alpha'>",
+            "<div class='nested'><span id='s1' class='\talpha\n\rbeta\x0cgamma\u{00a0}'>1</span>",
+            "<a id='a1' class='  link   beta  ' href='/1'>2</a></div>",
+            "<p id='p1' class='empty'></p><p id='p2' class=''></p><p id='p3'>3</p>",
+            "<span id='s2' class='alpha delta'>4</span>",
+            "<b id='b1' class='dup dup'>5</b>",
+            "<script id='sc1' type='APPLICATION/LD+JSON'>{}</script></div>",
+            "<section id='none'><em id='e1'>x</em></section><div id='empty'></div>",
+        );
+        let doc = parse(html);
+        let selectors = [
+            "span",
+            "span.alpha",
+            ".beta.alpha",
+            ".gamma",
+            "a.link.beta",
+            "a.link[href=\"/1\"]",
+            "script[type=\"application/ld+json\"]",
+            "A.LINK, SPAN.DELTA",
+            ".delta, .alpha",
+            ".dup",
+            "p.",
+            ".",
+            "div.card.",
+            ".missing",
+            "span.alpha.missing",
+            "p.empty",
+            "DIV.CARD",
+            "em.nope, span.nope",
+        ];
+        let mut scopes = vec![doc.root()];
+        doc.descendants(doc.root(), &mut scopes);
+        for scope in scopes {
+            for sel in selectors {
+                let expected = reference_select(&doc, scope, sel);
+                assert_eq!(
+                    doc.select(scope, sel),
+                    expected,
+                    "select mismatch for scope={scope} sel={sel:?}"
+                );
+                assert_eq!(
+                    doc.select_one(scope, sel),
+                    expected.first().copied(),
+                    "select_one mismatch for scope={scope} sel={sel:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn select_one_skips_scope_and_returns_first_in_doc_order() {
+        let html = concat!(
+            "<div id='outer' class='card'>",
+            "<span id='s1' class='\talpha\n\rbeta\x0cgamma\u{00a0}'>1</span>",
+            "<span id='s2' class='delta'>2</span></div>",
+        );
+        let doc = parse(html);
+        let id_of = |scope, sel| doc.select_one(scope, sel).and_then(|id| doc.attr(id, "id"));
+        assert_eq!(id_of(doc.root(), ".delta, .alpha"), Some("s1"));
+        assert_eq!(id_of(doc.root(), ".gamma"), Some("s1"));
+        assert_eq!(
+            doc.select_one(doc.root(), "div.card")
+                .and_then(|outer| doc.select_one(outer, "div.card")),
+            None,
+            "scope itself must not match"
+        );
+        assert_eq!(doc.select(doc.root(), "\u{130}"), Vec::<NodeId>::new());
+        assert_eq!(doc.select_one(doc.root(), "\u{130}"), None);
+        assert_eq!(
+            doc.select_one(doc.root(), "DIV.card"),
+            doc.select(doc.root(), "div.card").first().copied()
+        );
+    }
+
+    #[test]
+    fn select_handles_uppercase_attribute_names() {
+        let doc = parse("<script type='application/ld+json'>1</script>");
+        assert_eq!(
+            doc.select_one(doc.root(), "SCRIPT[TYPE=\"application/ld+json\"]")
+                .map(|id| doc.get_text(id, "", false)),
+            Some("1".to_string())
+        );
     }
 }
