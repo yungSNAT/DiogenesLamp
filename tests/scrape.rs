@@ -1110,6 +1110,91 @@ fn all_failed_fetches_report_an_error_but_partial_failures_do_not() {
 }
 
 #[test]
+fn consecutive_fetch_failures_abort_the_seller_and_reset_on_success() {
+    let twelve = [
+        "101", "102", "103", "104", "105", "106", "107", "108", "109", "110", "111", "112",
+    ];
+    let list: String = twelve
+        .iter()
+        .map(|a| list_item(a, &format!("Item {a}")))
+        .collect();
+    let dir = common::tmp();
+    let client = FakeClient::new(&[
+        ("albums?page=1", list.clone()),
+        ("albums?page=2", EMPTY_PAGE.into()),
+    ])
+    .fetch_errors(&["/albums/"]);
+    let summary = run(&client, dir.path(), T1, opts());
+    assert_eq!(summary.failed, 10);
+    assert!(summary.error.contains("aborted after 10 consecutive"));
+    assert!(!client.called("/albums/111"));
+
+    let dir = common::tmp();
+    let mut pages = seller_of(&twelve[..11]);
+    pages.retain(|(m, _)| m == "albums?page=1" || m == "albums?page=2" || m == "/albums/110");
+    let first_nine_and_eleventh = [
+        "/albums/101",
+        "/albums/102",
+        "/albums/103",
+        "/albums/104",
+        "/albums/105",
+        "/albums/106",
+        "/albums/107",
+        "/albums/108",
+        "/albums/109",
+        "/albums/111",
+    ];
+    let client = client_of(&pages).fetch_errors(&first_nine_and_eleventh);
+    let summary = run(&client, dir.path(), T1, opts());
+    assert_eq!(
+        (summary.scraped, summary.failed, summary.error.as_str()),
+        (1, 10, "")
+    );
+    assert!(client.called("/albums/111"));
+
+    let dir = common::tmp();
+    let client = FakeClient::new(&[
+        ("albums?page=1", list),
+        ("albums?page=2", EMPTY_PAGE.into()),
+    ])
+    .fetch_errors(&first_nine_and_eleventh)
+    .blocked(&["/albums/110"]);
+    let summary = run(&client, dir.path(), T1, opts());
+    assert_eq!(summary.failed, 10);
+    assert!(!summary.error.starts_with("blocked: aborted"));
+    assert!(summary.error.contains("aborted after 10 consecutive"));
+    assert!(summary.error.contains("blocked with HTTP 429"));
+    assert!(!client.called("/albums/111"));
+}
+
+#[test]
+fn a_fetch_failure_abort_does_not_confirm_a_short_listing() {
+    let dir = common::tmp();
+    run_once(&paged(&[(101, 112), (201, 206)]), dir.path(), T1, opts());
+    run_once(&paged(&[(101, 112)]), dir.path(), T2, opts());
+    let failing = paged(&[(101, 112)]).fetch_errors(&["/albums/1"]);
+    let summary = run_once(
+        &failing,
+        dir.path(),
+        "2026-08-19T12:00:00+10:00",
+        Options {
+            full: true,
+            ..opts()
+        },
+    );
+    assert_eq!(summary.failed, 10);
+    assert!(summary.error.starts_with("aborted after 10 consecutive"));
+    assert!(summary.error.contains("not marked gone"));
+    assert!(!summary.listing_complete);
+    assert_eq!(summary.short_missing, ids(201, 206));
+    assert!(
+        shard(dir.path())
+            .values()
+            .all(|a| !a.contains_key("gone_since"))
+    );
+}
+
+#[test]
 fn thumb_blocks_disable_covers_after_three_in_a_row_and_reset_on_success() {
     let dir = common::tmp();
     let client =
