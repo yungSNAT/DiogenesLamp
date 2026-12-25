@@ -5,6 +5,7 @@
 - `lamp scrape` now treats HTTP 567 responses as immediate non-retryable blocks (counting towards the 3-block abort and thumbnail disable limits) and aborts a seller after 10 consecutive album fetch failures without confirming missing albums as gone on a short listing.
 - `lamp serve` and `lamp demo` now reject `/data/` paths containing backslashes, colons, leading slashes after `/data/`, null bytes or escaping parent segments before path resolution, refuse cross-site `/data/` requests, cache catalogue shard ETags by file path, size and modification time, and stream shard responses in chunks instead of loading entire files into memory.
 - `lamp scrape --rps` now requires at least `1e-9` requests per second, and `RateLimiter` and `SystemClock::sleep` clamp extreme intervals to finite durations.
+- Removed the duplicate `pytables::LETTER_OR_NUMBER` Unicode table (identical to `pytables::ALNUM`) and pointed `pystr::is_letter_or_number` at `pytables::ALNUM`.
 
 ## 0.1.6 (2026-12-22)
 
