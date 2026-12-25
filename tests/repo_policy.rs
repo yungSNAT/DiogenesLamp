@@ -56,10 +56,28 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: npm run typecheck
         if: matrix.os == 'ubuntu-latest'
+      # Configure rust-lld before Swatinem/rust-cache so its key hashes the linker.
+      - name: Configure rust-lld linker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+          lld="$(cygpath -w "$(rustc --print sysroot | tr -d '\r')/lib/rustlib/$host/bin")\\rust-lld.exe"
+          if [[ "$host" == "x86_64-pc-windows-msvc" && -f "$lld" ]]; then
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$lld" >> "$GITHUB_ENV"
+            echo "Using rust-lld at $lld"
+          else
+            echo "Skipping rust-lld for $host; using default linker."
+          fi
       # Only main saves, so pull requests cannot replace the shared entries.
-      # 1 crate on 6 systems stays inside the 10 GB cache limit.
+      # 1 crate plus commit-msg on 6 systems stays inside the 10 GB cache limit.
       - uses: Swatinem/rust-cache@<pin>
         with:
+          workspaces: |
+            .
+            tools/commit-msg
+          cache-bin: ${{ runner.os != 'Windows' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # rust-toolchain.toml pins the compiler and its clippy and rustfmt components.
       - run: cargo fmt --check
@@ -201,6 +219,9 @@ jobs:
           package-manager-cache: false
       - uses: Swatinem/rust-cache@<pin>
         with:
+          workspaces: |
+            .
+            tools/commit-msg
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
