@@ -243,3 +243,80 @@ test("a partial index's heading counts only the sellers read", () => {
   h.context.rebuildAlbums(); h.context.refreshSavedState(false);
   assert.equal(h.el("preview-copies-note").textContent, "Listed 2 times in the sellers read; 1 could not be read. Cheapest first:");
 });
+
+test("toggleFavorite updates state and buttons in O(1) without scanning storage; favsOnly triggers applyFilters", () => {
+  const source = readFileSync(join(__dirname, "../../viewer/app.js"), "utf8");
+  const data = new Map();
+  let keyCalls = 0;
+  const store = require("../../viewer/user-store.js").createUserStore({
+    localStorage: {
+      get length() { return data.size; },
+      key: i => { keyCalls++; return [...data.keys()][i] ?? null; },
+      getItem: k => data.get(k) ?? null,
+      setItem: (k, v) => data.set(k, v),
+    },
+  });
+  const attrs = () => {
+    const map = new Map();
+    return {
+      isConnected: true,
+      id: "",
+      textContent: "",
+      getAttribute: k => map.get(k) ?? null,
+      setAttribute: (k, v) => map.set(k, v),
+    };
+  };
+  const cardBtn = attrs();
+  const previewBtn = attrs();
+  previewBtn.id = "preview-favourite";
+  const previewEl = {open: true};
+  const state = {favorites: new Set(), view: {filters: {favsOnly: false}}};
+  let applied = 0, previewSynced = 0;
+  const cardCache = new Map([["s1\u0000100", {querySelector: () => cardBtn}]]);
+  const toggleFavorite = new Function(
+    "userStore", "state", "favLabel", "cardCache", "setIfChanged", "document", "updatePreviewFavourite", "applyFilters",
+    source.match(/\nfunction toggleFavorite\([\s\S]*?\n\}\n/)[0] + "\nreturn toggleFavorite;"
+  )(
+    store,
+    state,
+    v => v ? "Remove from favourites" : "Add to favourites",
+    cardCache,
+    (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); },
+    {getElementById: id => id === "album-preview" ? previewEl : null},
+    () => { previewSynced++; previewBtn.setAttribute("aria-pressed", String(state.favorites.has("100"))); },
+    () => { applied++; }
+  );
+
+  // favsOnly = false: 0 full storage scans, no applyFilters(), updates clicked button + matching card + preview.
+  keyCalls = 0;
+  toggleFavorite("100", previewBtn);
+  assert.equal(keyCalls, 0);
+  assert.equal(applied, 0);
+  assert.equal(previewSynced, 1);
+  assert.equal(state.favorites.has("100"), true);
+  assert.equal(previewBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(previewBtn.textContent, "Remove from favourites");
+  assert.equal(cardBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(cardBtn.getAttribute("aria-label"), "Remove from favourites");
+
+  // favsOnly = true: still 0 full storage scans, calls applyFilters().
+  state.view.filters.favsOnly = true;
+  toggleFavorite("100", cardBtn);
+  assert.equal(keyCalls, 0);
+  assert.equal(applied, 1);
+  assert.equal(state.favorites.has("100"), false);
+  assert.equal(cardBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(previewBtn.getAttribute("aria-pressed"), "false");
+});
+
+test("cross-tab storage events refresh saved state with a single storage scan when nothing new is copied", () => {
+  const h = harness();
+  h.store.set("favorite", "100", true);
+  h.state.albumAliases = {100: "200"};
+  assert.equal(h.context.inheritDuplicateWork(h.store, h.state.albumAliases), 1);
+  let keyCalls = 0;
+  const origKey = h.window.localStorage.key;
+  h.window.localStorage.key = i => { keyCalls++; return origKey(i); };
+  h.storageEvent("lamp.user.v1.favorite.300");
+  assert.equal(keyCalls, h.window.localStorage.length);
+});

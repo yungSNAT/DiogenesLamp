@@ -12,6 +12,18 @@
 // same file runs in the browser (script tag before app.js) and under node
 // for tests.
 
+/**
+ * Skip NFKC normalisation when every UTF-16 code unit is ASCII: U+0000..U+007F
+ * are fixed points of NFKC.
+ * @param {string} text
+ */
+function fastNfkc(text) {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) return text.normalize("NFKC");
+  }
+  return text;
+}
+
 // Titles compare after NFKC folding (fullwidth yen/digits -> ASCII), case
 // folding, and stripping everything that is not a letter or digit. CJK
 // characters are letters and survive.
@@ -19,10 +31,16 @@
  * @param {string | null | undefined} title
  */
 function normTitle(title) {
-  return (title || "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
+  const raw = title || "";
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) > 0x7f) {
+      return raw
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, "");
+    }
+  }
+  return raw.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
 // Shortlinks identify an item by path token rather than an id. links.rs
@@ -51,12 +69,32 @@ function hostIs(hostname, host) {
 // shop link would collapse into one group. URL() does the parsing so stray
 // fragments ("?id=695#detail" pasted from album text) and encoding never
 // leak into the key, and a malformed string yields null instead of throwing.
+const FAST_1688_URL = /^https:\/\/detail\.1688\.com\/offer\/([0-9]{1,24})\.html(?:#[^\s]*)?$/;
+const FAST_QUERY_ITEM_URL = /^https:\/\/(item\.taobao\.com|detail\.tmall\.com|weidian\.com)\/[a-zA-Z0-9._/-]*\?(?:id|itemID)=([0-9]{1,24})(?:&([^#\s]*))?(?:#[^\s]*)?$/;
+const FAST_SHORTLINK_URL = /^https:\/\/(m\.tb\.cn|k\.youshop10\.com)(\/(?:[a-zA-Z0-9_~-]+(?:\.[a-zA-Z0-9_~-]+)*)(?:\/[a-zA-Z0-9_~-]+(?:\.[a-zA-Z0-9_~-]+)*)*)(?:[?#][^\s]*)?$/;
+const QUERY_ID_PARAM = /(?:^|&)(?:id|itemid)=/i;
+
 /**
  * @param {unknown} raw
  * @returns {import("./agents.js").MarketplaceItem | null}
  */
 function marketplaceItem(raw) {
   if (typeof raw !== "string") return null;
+  if (raw.startsWith("https://")) {
+    const offer = FAST_1688_URL.exec(raw);
+    if (offer) return { platform: "1688", id: offer[1] };
+    const query = FAST_QUERY_ITEM_URL.exec(raw);
+    if (query) {
+      const extra = query[3];
+      if (!extra || (!extra.includes("%") && !QUERY_ID_PARAM.test(extra))) {
+        const host = query[1];
+        /** @type {import("./agents.js").Marketplace} */
+        const platform = host === "item.taobao.com" ? "taobao"
+          : host === "detail.tmall.com" ? "tmall" : "weidian";
+        return { platform, id: query[2] };
+      }
+    }
+  }
   let url;
   try { url = new URL(raw); } catch { return null; }
   const hostname = url.hostname.toLowerCase();
@@ -99,10 +137,18 @@ function itemKeys(links) {
   const keys = new Set();
   for (const link of links) {
     if (!link || typeof link.url !== "string") continue;
-    const item = marketplaceItem(link.url);
+    const raw = link.url;
+    if (raw.startsWith("https://")) {
+      const shortlink = FAST_SHORTLINK_URL.exec(raw);
+      if (shortlink) {
+        keys.add(`url:${shortlink[1]}${shortlink[2]}`);
+        continue;
+      }
+    }
+    const item = marketplaceItem(raw);
     if (item) { keys.add(`${item.platform}:${item.id}`); continue; }
     let url;
-    try { url = new URL(link.url); } catch { continue; }
+    try { url = new URL(raw); } catch { continue; }
     if (SHORTLINK_HOSTS.includes(url.hostname) && url.pathname.length > 1) {
       keys.add(`url:${url.hostname}${url.pathname}`);
     }
@@ -139,9 +185,10 @@ function titleWeight(normalized) {
 // share purchase links, and the item-key path catches those.
 /**
  * @param {{links?: PurchaseLink[], title?: string | null, seller: string}} album
+ * @param {Set<string>} [precomputedKeys]
  */
-function dupKey(album) {
-  const keys = itemKeys(album.links || []);
+function dupKey(album, precomputedKeys) {
+  const keys = precomputedKeys ?? itemKeys(album.links || []);
   if (keys.size === 1) return `i:${keys.values().next().value}`;
   const title = normTitle(album.title);
   if (titleWeight(title) < _TITLE_MIN_WEIGHT) return null;
@@ -272,6 +319,11 @@ function collapseDups(list, banned = bannedTitleKeys(list), preferredSellers = u
   return { out, counts };
 }
 
+const MAX_DAY_MS = Date.UTC(9999, 11, 31);
+const MAX_SAFE_ID_BIG = BigInt(Number.MAX_SAFE_INTEGER);
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DIGITS_RE = /^\d+$/;
+
 /**
  * Select over the complete loaded catalogue before applying display filters.
  * @template {DuplicateAlbum & {id: string, published_ms?: number, date_published?: string,
@@ -281,20 +333,52 @@ function collapseDups(list, banned = bannedTitleKeys(list), preferredSellers = u
  */
 function newestListings(list, preferredSellers = undefined) {
   const banned = bannedTitleKeys(list);
+  const estimate = typeof module !== "undefined" ? require("./age.js").estimatePublishedMs : estimatePublishedMs;
+  /** @type {Map<string, number | null>} */
+  const dateDayCache = new Map();
   /** @type {Map<string, T>} */
   const winners = new Map();
+  /** @type {Map<string, number>} */
+  const winnerDays = new Map();
+  /** @type {Map<string, number | bigint>} */
+  const winnerIds = new Map();
   /** @param {T} album */
   const posted = album => {
-    const known = typeof album.date_published === "string" ? album.date_published.slice(0, 10) : "";
-    const ms = known && /^\d{4}-\d{2}-\d{2}$/.test(known) ? Date.parse(known + "T00:00:00Z") : Number.NaN;
-    if (Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === known && !known.startsWith("0000")) {
-      return Math.floor(ms / 86400000);
+    const rawDate = album.date_published;
+    if (typeof rawDate === "string" && rawDate.length >= 10) {
+      const known = rawDate.slice(0, 10);
+      let cachedDay = dateDayCache.get(known);
+      if (cachedDay === undefined) {
+        if (ISO_DATE_RE.test(known) && !known.startsWith("0000")) {
+          const ms = Date.parse(known + "T00:00:00Z");
+          cachedDay = Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === known
+            ? Math.floor(ms / 86400000) : null;
+        } else {
+          cachedDay = null;
+        }
+        dateDayCache.set(known, cachedDay);
+      }
+      if (cachedDay !== null) return cachedDay;
     }
-    const estimate = typeof module !== "undefined" ? require("./age.js").estimatePublishedMs : estimatePublishedMs;
-    return Math.floor(Math.min(estimate(Number(album.id)), Date.UTC(9999, 11, 31)) / 86400000);
+    if (!rawDate && typeof album.published_ms === "number" && Number.isFinite(album.published_ms) && DIGITS_RE.test(album.id)) {
+      return Math.floor(Math.min(album.published_ms, MAX_DAY_MS) / 86400000);
+    }
+    return Math.floor(Math.min(estimate(Number(album.id)), MAX_DAY_MS) / 86400000);
   };
-  /** @param {T} album */
-  const id = album => /^\d+$/.test(album.id) ? BigInt(album.id) : 0n;
+  /** @param {string} raw @returns {number | bigint} */
+  const parseId = raw => {
+    if (!DIGITS_RE.test(raw)) return 0;
+    if (raw.length <= 15) return Number(raw);
+    const big = BigInt(raw);
+    return big <= MAX_SAFE_ID_BIG ? Number(big) : big;
+  };
+  /** @param {number | bigint} a @param {number | bigint} b */
+  const idGreater = (a, b) => {
+    const aBig = typeof a === "bigint";
+    const bBig = typeof b === "bigint";
+    if (aBig !== bBig) return aBig;
+    return a > b;
+  };
   /** @type {Set<string>} */
   const preferredClusters = new Set();
   if (preferredSellers?.size) {
@@ -317,19 +401,48 @@ function newestListings(list, preferredSellers = undefined) {
       const albumLive = !album.gone_since;
       const currentLive = !current.gone_since;
       if (albumLive !== currentLive) {
-        if (albumLive) winners.set(key, album);
+        if (albumLive) {
+          winners.set(key, album);
+          winnerDays.delete(key);
+          winnerIds.delete(key);
+        }
         continue;
       }
       const albumPref = Boolean(preferredSellers && album.seller && preferredSellers.has(album.seller));
       const currentPref = Boolean(preferredSellers && current.seller && preferredSellers.has(current.seller));
       if (albumPref !== currentPref) {
-        if (albumPref) winners.set(key, album);
+        if (albumPref) {
+          winners.set(key, album);
+          winnerDays.delete(key);
+          winnerIds.delete(key);
+        }
         continue;
       }
     }
-    const albumPosted = posted(album), currentPosted = posted(current);
-    if (albumPosted !== currentPosted ? albumPosted > currentPosted : id(album) > id(current)) {
+    let currentPosted = winnerDays.get(key);
+    if (currentPosted === undefined) {
+      currentPosted = posted(current);
+      winnerDays.set(key, currentPosted);
+    }
+    const albumPosted = posted(album);
+    if (albumPosted !== currentPosted) {
+      if (albumPosted > currentPosted) {
+        winners.set(key, album);
+        winnerDays.set(key, albumPosted);
+        winnerIds.delete(key);
+      }
+      continue;
+    }
+    let currentId = winnerIds.get(key);
+    if (currentId === undefined) {
+      currentId = parseId(current.id);
+      winnerIds.set(key, currentId);
+    }
+    const albumId = parseId(album.id);
+    if (idGreater(albumId, currentId)) {
       winners.set(key, album);
+      winnerDays.set(key, albumPosted);
+      winnerIds.set(key, albumId);
     }
   }
   /** @type {Record<string, string>} */
@@ -344,6 +457,6 @@ function newestListings(list, preferredSellers = undefined) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { normTitle, titleWeight, SHORTLINK_HOSTS, marketplaceItem, marketplaceUrl,
+  module.exports = { fastNfkc, normTitle, titleWeight, SHORTLINK_HOSTS, marketplaceItem, marketplaceUrl,
     itemKeys, dupKey, better, bannedTitleKeys, registerTitleKeys, collapseDups, newestListings };
 }

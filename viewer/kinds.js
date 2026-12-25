@@ -12,6 +12,9 @@
 // filter is labelled experimental and an album's own category filter is
 // untouched. Measure precision on a real catalogue before dropping the label.
 
+const KINDS_DEDUP = typeof module !== "undefined" ? require("./dedup.js")
+  : { fastNfkc: typeof fastNfkc === "function" ? fastNfkc : /** @param {string} text */ (text) => text.normalize("NFKC") };
+
 /** @typedef {{id: string, label: string, latin: string[], cjk: string[]}} Kind */
 
 /** @type {Kind[]} */
@@ -90,7 +93,7 @@ const withoutLinks = lowered => lowered.includes("/")
  * @param {string | null | undefined} title
  */
 function kindOf(title) {
-  const text = withoutLinks((title || "").normalize("NFKC").toLowerCase());
+  const text = withoutLinks(KINDS_DEDUP.fastNfkc(title || "").toLowerCase());
   if (!text.trim()) return UNSORTED;
   if (mentions(PARTS, PARTS_PATTERN, text)) return PARTS.id;
   for (let i = 0; i < KINDS.length; i++) {
