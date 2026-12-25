@@ -201,11 +201,64 @@ pub(crate) fn trim_borders(w: usize, h: usize, luma: &[u8]) -> (usize, usize, us
 }
 
 /// Summed-area table over an 8-bit luma buffer for O(1) sub-window area means.
-/// Peak allocation is `(w + 1) * (h + 1) * 8` bytes (~153 MiB at `MAX_PIXELS`
-/// = 20_000_000); `u64` is required because `20_000_000 * 255 > u32::MAX`.
+/// Peak allocation is `(w + 1) * (h + 1) * 8` bytes; `u64` avoids overflow
+/// when `w * h * 255 > u32::MAX`. Above `SAT_MAX_PIXELS`, `PixelSum::Direct`
+/// computes identical cell sums with zero heap allocation.
+const SAT_MAX_PIXELS: usize = 4_000_000;
+
 struct Sat {
     stride: usize,
     data: Vec<u64>,
+}
+
+enum PixelSum<'a> {
+    Sat(Sat),
+    Direct { w: usize, luma: &'a [u8] },
+}
+
+impl<'a> PixelSum<'a> {
+    fn new_within(w: usize, h: usize, luma: &'a [u8], max_sat_pixels: usize) -> Self {
+        if w * h <= max_sat_pixels {
+            Self::Sat(Sat::new(w, h, luma))
+        } else {
+            Self::Direct { w, luma }
+        }
+    }
+
+    fn downsample_32x32(&self, x0: usize, y0: usize, cw: usize, ch: usize) -> [i64; 32 * 32] {
+        match self {
+            Self::Sat(sat) => sat.downsample_32x32(x0, y0, cw, ch),
+            Self::Direct { w, luma } => downsample_32x32_direct(*w, luma, x0, y0, cw, ch),
+        }
+    }
+}
+
+fn downsample_32x32_direct(
+    w: usize,
+    luma: &[u8],
+    x0: usize,
+    y0: usize,
+    cw: usize,
+    ch: usize,
+) -> [i64; 32 * 32] {
+    let mut out = [0i64; 32 * 32];
+    for gy in 0..32 {
+        let sy0 = y0 + (gy * ch) / 32;
+        let sy1 = (y0 + ((gy + 1) * ch) / 32).max(sy0 + 1);
+        for gx in 0..32 {
+            let sx0 = x0 + (gx * cw) / 32;
+            let sx1 = (x0 + ((gx + 1) * cw) / 32).max(sx0 + 1);
+            let mut sum = 0u64;
+            for sy in sy0..sy1 {
+                for &p in &luma[sy * w + sx0..sy * w + sx1] {
+                    sum += u64::from(p);
+                }
+            }
+            let area = ((sx1 - sx0) * (sy1 - sy0)) as u64;
+            out[gy * 32 + gx] = ((sum * CELL_SCALE + area / 2) / area) as i64;
+        }
+    }
+    out
 }
 
 const CELL_SCALE: u64 = 1 << 12;
@@ -269,8 +322,8 @@ impl Sat {
     }
 }
 
-fn phash_sat(sat: &Sat, x0: usize, y0: usize, cw: usize, ch: usize) -> u64 {
-    let grid = sat.downsample_32x32(x0, y0, cw, ch);
+fn phash_sat(pixels: &PixelSum<'_>, x0: usize, y0: usize, cw: usize, ch: usize) -> u64 {
+    let grid = pixels.downsample_32x32(x0, y0, cw, ch);
     let (mut min_v, mut max_v) = (i64::MAX, i64::MIN);
     for &g in &grid {
         min_v = min_v.min(g);
@@ -314,17 +367,17 @@ fn phash_sat(sat: &Sat, x0: usize, y0: usize, cw: usize, ch: usize) -> u64 {
     bits
 }
 
-struct WindowFrame {
-    sat: Sat,
+struct WindowFrame<'a> {
+    pixels: PixelSum<'a>,
     w: usize,
     h: usize,
     bounds: WindowSpec,
 }
 
-impl WindowFrame {
-    fn new(w: usize, h: usize, luma: &[u8]) -> Self {
+impl<'a> WindowFrame<'a> {
+    fn new(w: usize, h: usize, luma: &'a [u8]) -> Self {
         Self {
-            sat: Sat::new(w, h, luma),
+            pixels: PixelSum::new_within(w, h, luma, SAT_MAX_PIXELS),
             w,
             h,
             bounds: trim_borders(w, h, luma),
@@ -332,7 +385,7 @@ impl WindowFrame {
     }
 }
 
-fn map_windows(frame: &WindowFrame, specs: &[WindowSpec]) -> Vec<u64> {
+fn map_windows(frame: &WindowFrame<'_>, specs: &[WindowSpec]) -> Vec<u64> {
     let (bx, by, bw, bh) = frame.bounds;
     specs
         .iter()
@@ -341,16 +394,16 @@ fn map_windows(frame: &WindowFrame, specs: &[WindowSpec]) -> Vec<u64> {
             let y0 = by + (bh * yp) / 1000;
             let cw = ((bw * wp) / 1000).max(1).min(frame.w - x0);
             let ch = ((bh * hp) / 1000).max(1).min(frame.h - y0);
-            phash_sat(&frame.sat, x0, y0, cw, ch)
+            phash_sat(&frame.pixels, x0, y0, cw, ch)
         })
         .collect()
 }
 
-fn window_hashes(frame: &WindowFrame) -> Vec<u64> {
+fn window_hashes(frame: &WindowFrame<'_>) -> Vec<u64> {
     let (bx, by, bw, bh) = frame.bounds;
     let mut out = Vec::with_capacity(CROP_WINDOW_COUNT);
-    out.push(phash_sat(&frame.sat, 0, 0, frame.w, frame.h));
-    out.push(phash_sat(&frame.sat, bx, by, bw, bh));
+    out.push(phash_sat(&frame.pixels, 0, 0, frame.w, frame.h));
+    out.push(phash_sat(&frame.pixels, bx, by, bw, bh));
     out.extend(map_windows(frame, &WINDOWS));
     out
 }
@@ -532,4 +585,29 @@ pub fn min_crop_score(
         );
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_pixel_sum_matches_sat_exactly() {
+        let (w, h) = (96usize, 80usize);
+        let luma: Vec<u8> = (0..w * h)
+            .map(|i| (((i % w) * 13 + (i / w) * 29 + i / 7) % 256) as u8)
+            .collect();
+        let sat = PixelSum::new_within(w, h, &luma, usize::MAX);
+        let direct = PixelSum::new_within(w, h, &luma, 0);
+        for &(xp, yp, wp, hp) in &WINDOWS {
+            let x0 = (w * xp) / 1000;
+            let y0 = (h * yp) / 1000;
+            let cw = ((w * wp) / 1000).max(1).min(w - x0);
+            let ch = ((h * hp) / 1000).max(1).min(h - y0);
+            assert_eq!(
+                sat.downsample_32x32(x0, y0, cw, ch),
+                direct.downsample_32x32(x0, y0, cw, ch)
+            );
+        }
+    }
 }

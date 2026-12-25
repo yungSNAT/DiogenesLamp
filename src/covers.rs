@@ -257,31 +257,31 @@ fn resize_luma(w: usize, h: usize, pixels: &[u8], out_w: usize, out_h: usize) ->
     let (ksize_v, mut bounds_v, kk_v) = coefficients(h, out_h);
     let first = bounds_v[0].0;
     let last = bounds_v[out_h - 1].0 + bounds_v[out_h - 1].1;
-    let mut source = pixels.to_vec();
-    let mut src_w = w;
-    if out_w != w {
+    let mut temp = Vec::new();
+    let (source, src_w) = if out_w != w {
         for b in &mut bounds_v {
             b.0 -= first;
         }
         let rows = last - first;
-        let mut temp = vec![0u8; out_w * rows];
+        temp.resize(out_w * rows, 0u8);
         for yy in 0..rows {
             for xx in 0..out_w {
                 let (xmin, count) = bounds_h[xx];
                 let k = &kk_h[xx * ksize_h..];
                 let mut ss: i64 = 1 << (PRECISION_BITS - 1);
                 for x in 0..count {
-                    ss += i64::from(source[(yy + first) * w + x + xmin]) * i64::from(k[x]);
+                    ss += i64::from(pixels[(yy + first) * w + x + xmin]) * i64::from(k[x]);
                 }
                 temp[yy * out_w + xx] = clip8(ss);
             }
         }
-        source = temp;
-        src_w = out_w;
-    }
-    if out_h == h && out_w != w {
-        return source;
-    }
+        if out_h == h {
+            return temp;
+        }
+        (temp.as_slice(), out_w)
+    } else {
+        (pixels, w)
+    };
     let mut out = vec![0u8; src_w * out_h];
     for yy in 0..out_h {
         let (ymin, count) = bounds_v[yy];
@@ -297,40 +297,39 @@ fn resize_luma(w: usize, h: usize, pixels: &[u8], out_w: usize, out_h: usize) ->
     out
 }
 
-/// The first 12 digest bytes identify a thumbnail in the viewer cache.
-pub(crate) fn thumb_version(data: &[u8]) -> String {
-    Sha256::digest(data)[..12]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+/// Format `bytes` as lower-case ASCII hex using a stack buffer.
+pub(crate) fn hex_lower<const N: usize>(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut buf = [0u8; N];
+    for (dst, &b) in buf.as_chunks_mut::<2>().0.iter_mut().zip(bytes) {
+        dst[0] = HEX[usize::from(b >> 4)];
+        dst[1] = HEX[usize::from(b & 0x0f)];
+    }
+    std::str::from_utf8(&buf)
+        .map(str::to_owned)
+        .unwrap_or_default()
 }
 
-/// thumb_version (content digest), cover_hash (difference hash) and
-/// cover_crop_hash (crop-tolerant multi-window perceptual hash).
-pub fn cover_facts(path: &Path) -> Map {
+/// The first 12 digest bytes identify a thumbnail in the viewer cache.
+pub(crate) fn thumb_version(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    hex_lower::<24>(&digest[..12])
+}
+
+fn empty_cover_facts(data: &[u8]) -> Map {
     let mut result = Map::new();
-    let Ok(meta) = std::fs::metadata(path) else {
-        return result;
-    };
-    if !meta.is_file() || meta.len() > 8 * 1024 * 1024 {
-        return result;
-    }
-    let Ok(data) = std::fs::read(path) else {
-        return result;
-    };
-    result.insert("thumb_version".into(), thumb_version(&data).into());
+    result.insert("thumb_version".into(), thumb_version(data).into());
     result.insert("cover_hash".into(), "".into());
     result.insert("cover_crop_hash".into(), "".into());
-    let Ok(opened) = open(path) else {
-        return result;
+    result
+}
+
+fn insert_cover_hashes(result: &mut Map, orientation: u8, image: &DynamicImage) {
+    let (w, h, luma) = {
+        let (w, h, luma) = to_luma(image);
+        let (w, h, luma) = orient_luma(w, h, luma, orientation);
+        (w as usize, h as usize, luma)
     };
-    if !opened.supported() || opened.too_large() {
-        return result;
-    }
-    let Ok(image) = opened.decode() else {
-        return result;
-    };
-    let (w, h, luma) = crop::luma_buffer(&opened, &image);
     result.insert(
         "cover_hash".into(),
         difference_hash_luma(w, h, &luma).into(),
@@ -339,6 +338,33 @@ pub fn cover_facts(path: &Path) -> Map {
         "cover_crop_hash".into(),
         crop::crop_hash_luma(w, h, &luma).into(),
     );
+}
+
+/// thumb_version (content digest), cover_hash (difference hash) and
+/// cover_crop_hash (crop-tolerant multi-window perceptual hash).
+pub fn cover_facts(path: &Path) -> Map {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Map::new();
+    };
+    let Some(data) = meta
+        .is_file()
+        .then_some(meta.len())
+        .filter(|&len| len <= 8 * 1024 * 1024)
+        .and_then(|_| std::fs::read(path).ok())
+    else {
+        return Map::new();
+    };
+    let mut result = empty_cover_facts(&data);
+    let Some(opened) = identify(data) else {
+        return result;
+    };
+    if !opened.supported() || opened.too_large() {
+        return result;
+    }
+    let Ok(image) = opened.decode() else {
+        return result;
+    };
+    insert_cover_hashes(&mut result, opened.orientation, &image);
     result
 }
 
@@ -457,33 +483,20 @@ fn thumbnail_size(width: u32, height: u32, edge: u32) -> Option<(u32, u32)> {
     }
 }
 
-/// Orient and shrink a verified image in place, keeping its format and
-/// transparency. False when it is already small and upright.
-pub fn resize_cover(path: &Path) -> Result<bool> {
-    let opened = open(path)?;
-    if !opened.supported() {
-        return Err(Error::Value("unsupported cover format".into()));
-    }
-    if opened.too_large() {
-        return Err(Error::Value("cover dimensions exceed limits".into()));
-    }
-    if opened.width.max(opened.height) <= COVER_EDGE && opened.orientation == 1 {
-        return Ok(false);
-    }
-    let mut image = opened.decode().map_err(Error::Os)?;
-    if let Some(orientation) = Orientation::from_exif(opened.orientation)
-        && opened.orientation != 1
-    {
-        image.apply_orientation(orientation);
-    }
-    if let Some((w, h)) = thumbnail_size(image.width(), image.height(), COVER_EDGE) {
-        image = image.resize_exact(w, h, image::imageops::FilterType::Lanczos3);
-    }
+/// Output of preparing one cover in a single disk read.
+pub(crate) struct PreparedCover {
+    pub(crate) resized: bool,
+    pub(crate) before_bytes: u64,
+    pub(crate) after_bytes: u64,
+    pub(crate) facts: Map,
+}
+
+fn encode_cover(image: &DynamicImage, format: ImageFormat) -> Result<Vec<u8>> {
     // Pillow converts a JPEG to RGB unless it is RGB or L, and a WebP to RGBA
     // unless it is RGB or RGBA. The image crate's decoders give only those
     // (CMYK JPEGs arrive as RGB), so the pixels go to the encoder as they are.
     let mut encoded = Vec::new();
-    let write_result = match opened.format {
+    let write_result = match format {
         ImageFormat::Jpeg => {
             let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 85);
             image.write_with_encoder(encoder)
@@ -502,10 +515,14 @@ pub fn resize_cover(path: &Path) -> Result<bool> {
         _ => image.write_with_encoder(image::codecs::webp::WebPEncoder::new_lossless(&mut encoded)),
     };
     write_result.map_err(|e| Error::Os(e.to_string()))?;
+    Ok(encoded)
+}
+
+fn replace_file(path: &Path, encoded: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let (temp, file) = crate::storage::create_temp(dir, "tmp", ".tmp")?;
     drop(file);
-    let result = std::fs::write(&temp, &encoded)
+    let result = std::fs::write(&temp, encoded)
         .map_err(|e| Error::Os(pyerr::os_error(&e, Call::Open, &temp)))
         .and_then(|()| {
             std::fs::rename(&temp, path)
@@ -514,7 +531,79 @@ pub fn resize_cover(path: &Path) -> Result<bool> {
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
-    result.map(|()| true)
+    result
+}
+
+fn resize_opened(opened: &Opened, path: &Path) -> Result<Option<(DynamicImage, Vec<u8>)>> {
+    if !opened.supported() {
+        return Err(Error::Value("unsupported cover format".into()));
+    }
+    if opened.too_large() {
+        return Err(Error::Value("cover dimensions exceed limits".into()));
+    }
+    if opened.width.max(opened.height) <= COVER_EDGE && opened.orientation == 1 {
+        return Ok(None);
+    }
+    let mut image = opened.decode().map_err(Error::Os)?;
+    if let Some(orientation) = Orientation::from_exif(opened.orientation)
+        && opened.orientation != 1
+    {
+        image.apply_orientation(orientation);
+    }
+    if let Some((w, h)) = thumbnail_size(image.width(), image.height(), COVER_EDGE) {
+        image = image.resize_exact(w, h, image::imageops::FilterType::Lanczos3);
+    }
+    let encoded = encode_cover(&image, opened.format)?;
+    replace_file(path, &encoded)?;
+    Ok(Some((image, encoded)))
+}
+
+/// Orient and shrink a verified image in place, keeping its format and
+/// transparency. False when it is already small and upright.
+pub fn resize_cover(path: &Path) -> Result<bool> {
+    let opened = open(path)?;
+    Ok(resize_opened(&opened, path)?.is_some())
+}
+
+/// Resize (when needed) and fingerprint a cover with a single disk read.
+pub(crate) fn prepare_cover(path: &Path) -> Result<PreparedCover> {
+    let before_bytes = std::fs::metadata(path)
+        .map(|m| m.len())
+        .map_err(|e| Error::Os(pyerr::os_error(&e, Call::Os, path)))?;
+    if before_bytes > 8 * 1024 * 1024 {
+        return Err(Error::Value("cover exceeds 8 MB".into()));
+    }
+    let opened = open(path)?;
+    let Some((image, encoded)) = resize_opened(&opened, path)? else {
+        let mut facts = empty_cover_facts(&opened.data);
+        if let Ok(image) = opened.decode() {
+            insert_cover_hashes(&mut facts, opened.orientation, &image);
+        }
+        return Ok(PreparedCover {
+            resized: false,
+            before_bytes,
+            after_bytes: before_bytes,
+            facts,
+        });
+    };
+    let after_bytes = encoded.len() as u64;
+    let mut facts = empty_cover_facts(&encoded);
+    if matches!(opened.format, ImageFormat::Jpeg) {
+        // Re-decode the lossy JPEG in memory so hashes match `cover_facts`.
+        if let Some(reopened) = identify(encoded)
+            && let Ok(decoded) = reopened.decode()
+        {
+            insert_cover_hashes(&mut facts, reopened.orientation, &decoded);
+        }
+    } else {
+        insert_cover_hashes(&mut facts, 1, &image);
+    }
+    Ok(PreparedCover {
+        resized: true,
+        before_bytes,
+        after_bytes,
+        facts,
+    })
 }
 
 #[cfg(test)]

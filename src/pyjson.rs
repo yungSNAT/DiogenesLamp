@@ -210,24 +210,36 @@ pub fn quote(s: &str) -> String {
     out
 }
 
-fn write_str(out: &mut String, s: &str) {
+pub(crate) fn write_str(out: &mut String, s: &str) {
     out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
+    let mut start = 0;
+    for (i, &b) in s.as_bytes().iter().enumerate() {
+        let escaped = match b {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            0x08 => "\\b",
+            0x0c => "\\f",
+            0..=0x1f => {
+                out.push_str(&s[start..i]);
+                let _ = write!(out, "\\u{b:04x}");
+                start = i + 1;
+                continue;
             }
-            c => out.push(c),
-        }
+            _ => continue,
+        };
+        out.push_str(&s[start..i]);
+        out.push_str(escaped);
+        start = i + 1;
     }
+    out.push_str(&s[start..]);
     out.push('"');
+}
+
+pub(crate) fn write_map_compact(out: &mut String, map: &Map) {
+    write_object(out, map, Style::Compact, 0);
 }
 
 fn float_text(f: f64) -> String {
@@ -245,10 +257,10 @@ fn float_text(f: f64) -> String {
 }
 
 fn write_value(out: &mut String, value: &Value, style: Style, level: usize) {
-    let (item_sep, key_sep) = match style {
-        Style::Compact => (",", ":"),
-        Style::Default => (", ", ": "),
-        Style::Indent(_) => (",", ": "),
+    let item_sep = match style {
+        Style::Compact => ",",
+        Style::Default => ", ",
+        Style::Indent(_) => ",",
     };
     match value {
         Value::Null => out.push_str("null"),
@@ -276,25 +288,32 @@ fn write_value(out: &mut String, value: &Value, style: Style, level: usize) {
             newline_indent(out, style, level);
             out.push(']');
         }
-        Value::Object(map) => {
-            if map.is_empty() {
-                out.push_str("{}");
-                return;
-            }
-            out.push('{');
-            for (i, (key, item)) in map.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(item_sep);
-                }
-                newline_indent(out, style, level + 1);
-                write_str(out, key);
-                out.push_str(key_sep);
-                write_value(out, item, style, level + 1);
-            }
-            newline_indent(out, style, level);
-            out.push('}');
-        }
+        Value::Object(map) => write_object(out, map, style, level),
     }
+}
+
+fn write_object(out: &mut String, map: &Map, style: Style, level: usize) {
+    let (item_sep, key_sep) = match style {
+        Style::Compact => (",", ":"),
+        Style::Default => (", ", ": "),
+        Style::Indent(_) => (",", ": "),
+    };
+    if map.is_empty() {
+        out.push_str("{}");
+        return;
+    }
+    out.push('{');
+    for (i, (key, item)) in map.iter().enumerate() {
+        if i > 0 {
+            out.push_str(item_sep);
+        }
+        newline_indent(out, style, level + 1);
+        write_str(out, key);
+        out.push_str(key_sep);
+        write_value(out, item, style, level + 1);
+    }
+    newline_indent(out, style, level);
+    out.push('}');
 }
 
 fn newline_indent(out: &mut String, style: Style, level: usize) {

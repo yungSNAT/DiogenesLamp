@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use indexmap::IndexMap;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::dedup::newest_listings_with_preferred;
@@ -77,6 +78,10 @@ pub(crate) fn serialize_json(obj: &Value) -> String {
 /// against a reader holding the destination open.
 pub fn atomic_write_json(path: &Path, obj: &Value) -> Result<()> {
     let body = serialize_json(obj);
+    atomic_write_str(path, &body)
+}
+
+fn atomic_write_str(path: &Path, body: &str) -> Result<()> {
     let parent = path.parent().unwrap_or(Path::new("."));
     pyerr::mkdir_parents(parent).map_err(Error::Os)?;
     let name = path
@@ -139,22 +144,38 @@ pub fn load_shard(data_dir: &Path, seller: &str) -> Result<Shard> {
     Ok(shard)
 }
 
-fn int_order(id: &str) -> (usize, String) {
+fn int_order(id: &str) -> (usize, &str) {
     let trimmed = id.trim_start_matches('0');
-    (trimmed.len(), trimmed.to_string())
+    (trimmed.len(), trimmed)
 }
 
 /// Write a seller's shard, newest (highest) album id first.
 pub fn write_shard(data_dir: &Path, seller: &str, albums: &Shard) -> Result<()> {
-    let mut ordered: Vec<&Map> = albums.values().collect();
-    let key = |a: &Map| int_order(&a.get("id").map(Value::py_str).unwrap_or_default());
-    ordered.sort_by_key(|a| std::cmp::Reverse(key(a)));
-    let payload = crate::obj! {
-        "schema_version" => 1i64,
-        "seller" => seller,
-        "albums" => ordered.into_iter().map(|a| Value::Object(a.clone())).collect::<Vec<_>>(),
-    };
-    atomic_write_json(&shard_path(data_dir, seller)?, &Value::Object(payload))
+    let mut keyed: Vec<(Cow<'_, str>, &Map)> = albums
+        .values()
+        .map(|a| {
+            let id = match a.get("id") {
+                Some(Value::Str(s)) => Cow::Borrowed(s.as_str()),
+                Some(v) => Cow::Owned(v.py_str()),
+                None => Cow::Borrowed(""),
+            };
+            (id, a)
+        })
+        .collect();
+    keyed.sort_by(|a, b| int_order(&b.0).cmp(&int_order(&a.0)));
+    let mut out = String::new();
+    out.push_str(r#"{"schema_version":1,"seller":"#);
+    pyjson::write_str(&mut out, seller);
+    out.push_str(r#","albums":["#);
+    for (i, (_, album)) in keyed.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        pyjson::write_map_compact(&mut out, album);
+    }
+    out.push_str("]}");
+    let body = pyerr::native_newlines(&out);
+    atomic_write_str(&shard_path(data_dir, seller)?, &body)
 }
 
 /// Facts about the album itself: once captured they stay captured.
@@ -541,5 +562,26 @@ mod tests {
         let error = super::create_temp_from(|_| Ok(()), dir.path(), "tmp", ".tmp")
             .expect_err("the only name is taken");
         assert_eq!(error.to_string(), "No usable temporary file name found");
+    }
+
+    #[test]
+    fn write_shard_orders_borrowed_and_fallback_ids_without_cloning() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut shard = super::Shard::new();
+        shard.insert(
+            "009".into(),
+            crate::obj! { "id" => "009", "title" => "nine" },
+        );
+        shard.insert(
+            "42".into(),
+            crate::obj! { "id" => 42i64, "title" => "forty-two" },
+        );
+        shard.insert("missing".into(), crate::obj! { "title" => "none" });
+        super::write_shard(dir.path(), "sx", &shard).unwrap();
+        let text = std::fs::read_to_string(dir.path().join("catalog/sx.json")).unwrap();
+        assert_eq!(
+            text,
+            r#"{"schema_version":1,"seller":"sx","albums":[{"id":42,"title":"forty-two"},{"id":"009","title":"nine"},{"title":"none"}]}"#
+        );
     }
 }
