@@ -165,10 +165,11 @@ mod tests {
     /// Run git in `dir` with no inherited Git state or user config.
     fn git(dir: &Path, args: &[&str]) -> String {
         let mut command = Command::new("git");
-        for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().starts_with("GIT_") {
-                command.env_remove(key);
-            }
+        let git_keys = std::env::vars_os()
+            .filter_map(|(k, _)| k.to_string_lossy().starts_with("GIT_").then_some(k))
+            .chain([std::ffi::OsString::from("GIT_DIR")]);
+        for key in git_keys {
+            command.env_remove(key);
         }
         let null = if cfg!(windows) { "nul" } else { "/dev/null" };
         let out = command
