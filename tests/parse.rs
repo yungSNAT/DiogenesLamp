@@ -360,3 +360,28 @@ fn parse_album_list_skips_cards_without_an_album_link() {
     assert_eq!(stubs.len(), 1);
     assert_eq!(stubs[0].id, "42");
 }
+
+// Digits before a currency word that runs on were rescanned from each digit
+// in turn, so 20,000 of them took seconds.
+#[test]
+fn a_long_digit_run_before_a_longer_word_is_scanned_once() {
+    let started = std::time::Instant::now();
+    let text = "1".repeat(50_000) + " rmbx 200 yuans 300 rmb";
+    assert_eq!(parse_price(&text), 300);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+// The catalogue holds IDs of 1 to 24 ASCII digits and refuses a whole shard
+// with any other, so a card naming one is skipped.
+#[test]
+fn parse_album_list_skips_ids_the_catalogue_refuses() {
+    let html = format!(
+        "<a class=\"album__main\" href=\"/albums/\u{0664}\u{0662}\"></a>\
+         <a class=\"album__main\" href=\"/albums/{}\"></a>\
+         <a class=\"album__main\" href=\"/albums/{}\"></a>",
+        "9".repeat(25),
+        "9".repeat(24)
+    );
+    let ids: Vec<String> = parse_album_list(&html).into_iter().map(|s| s.id).collect();
+    assert_eq!(ids, ["9".repeat(24)]);
+}

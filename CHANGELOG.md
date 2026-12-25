@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `lamp scrape` now skips a listing card whose album ID is not 1 to 24 ASCII digits. Before, one such card made the seller's catalogue file unreadable, so every later run of that seller failed.
+- `lamp scrape` now fetches albums that failed in an earlier run after the others. Before, 10 failing albums (or 3 blocked ones) at the head of a listing stopped every run before it reached the rest.
+- `lamp scrape` now reads a long run of digits before a word that starts like a currency once instead of from each digit in turn, and names a debug copy of a page only when it saved one.
 - `lamp scrape` now treats HTTP 567 responses as immediate non-retryable blocks (counting towards the 3-block abort and thumbnail disable limits) and aborts a seller after 10 consecutive album fetch failures without confirming missing albums as gone on a short listing.
 - `lamp serve` and `lamp demo` now reject `/data/` paths containing backslashes, colons, leading slashes after `/data/`, null bytes or escaping parent segments before path resolution, refuse cross-site `/data/` requests, cache catalogue shard ETags by file path, size and modification time, and stream shard responses in chunks instead of loading entire files into memory.
 - `lamp scrape --rps` now requires at least `1e-9` requests per second, and `RateLimiter` and `SystemClock::sleep` clamp extreme intervals to finite durations.

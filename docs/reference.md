@@ -58,7 +58,8 @@ To revisit unchanged album details, opt into a freshness budget:
     lamp scrape --refresh-details-days 14 --refresh-limit 100
 
 This permits up to 100 extra detail requests across the run, oldest checked
-records first within each seller. It preserves the normal request limits.
+records first within each seller, then any that failed in an earlier run. It
+preserves the normal request limits.
 Changed and new listings still follow the ordinary scrape policy. Use the
 same flags with `--dry-run` to count work; dry runs fetch listing pages but
 do not fetch details or write files. `--retry-failed` targets IDs recorded

@@ -10,6 +10,7 @@ use regex::Regex;
 use crate::html::{self, Document, NodeId};
 use crate::pyjson::{self, Map, Value};
 use crate::pystr;
+use crate::schema::is_album_id;
 
 /// Python's `\s` as a class body.
 const PY_SPACE: &str = r"\t\n\x0b\x0c\r\x1c-\x20\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}";
@@ -74,15 +75,20 @@ fn find_all<'t>(pattern: &PricePattern, text: &'t str) -> Vec<(&'t str, &'t str)
         let (start, end) = (whole.start(), whole.end());
         let before = text[..start].chars().next_back();
         let after = text[end..].chars().next();
-        let ok = (!pattern.word_start || !before.is_some_and(pystr::is_word))
-            && (!pattern.word_end || !after.is_some_and(pystr::is_word))
+        // A match starting later inside this one ends at the same place, so
+        // the word character after it refuses them all.
+        let runs_on = pattern.word_end && after.is_some_and(pystr::is_word);
+        let ok = !runs_on
+            && (!pattern.word_start || !before.is_some_and(pystr::is_word))
             && (!pattern.no_digit_after || !after.is_some_and(|c| c.is_ascii_digit()));
         if ok {
             found.push((whole.as_str(), caps.get(1).map_or("", |m| m.as_str())));
-            pos = end;
-        } else {
-            pos = start + text[start..].chars().next().map_or(1, char::len_utf8);
         }
+        pos = if ok || runs_on {
+            end
+        } else {
+            start + text[start..].chars().next().map_or(1, char::len_utf8)
+        };
     }
     found
 }
@@ -224,7 +230,9 @@ pub fn parse_album_list(html_text: &str) -> Vec<AlbumStub> {
     let doc = html::parse(html_text);
     let mut stubs = Vec::new();
     for card in doc.select(doc.root(), "a.album__main, a.album3__main") {
-        let Some(id) = album_href_id(doc.attr(card, "href").unwrap_or("")) else {
+        // One ID the catalogue refuses would make the seller's shard unreadable.
+        let id = album_href_id(doc.attr(card, "href").unwrap_or(""));
+        let Some(id) = id.filter(|id| is_album_id(id)) else {
             continue;
         };
         let title_attr = doc.attr(card, "title").unwrap_or("");

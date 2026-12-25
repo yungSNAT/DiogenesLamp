@@ -260,8 +260,9 @@ fn fetch_all_stubs(
             if let Some(parent) = debug.parent() {
                 let _ = pyerr::mkdir_parents(parent);
             }
-            let _ = std::fs::write(&debug, pyerr::native_newlines(&html));
-            saved_note = format!("; saved {}", pyerr::path_str(&debug));
+            if std::fs::write(&debug, pyerr::native_newlines(&html)).is_ok() {
+                saved_note = format!("; saved {}", pyerr::path_str(&debug));
+            }
         }
         if ambiguous {
             return Err(ListingError::Message(format!(
@@ -410,6 +411,9 @@ fn scrape_into(
             },
         );
     }
+    // Known failures go last: a run of them at the head of the listing would
+    // abort every scrape before it reached the other albums.
+    stubs.sort_by_key(|stub| pending_failures.contains(&stub.id));
     let mut scraped_since_flush = 0;
     for stub in &stubs {
         if stop.load(Ordering::SeqCst) {
