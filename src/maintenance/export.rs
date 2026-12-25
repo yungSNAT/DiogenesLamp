@@ -141,7 +141,7 @@ pub fn run_rows(
 }
 
 /// A CSV cell as the viewer writes one: quoted, with a leading `'` before a
-/// value a spreadsheet would read as a formula.
+/// value a spreadsheet would read as a formula, by its full-width signs too.
 fn csv_cell(value: &Value) -> String {
     let text = match value {
         Value::Null => String::new(),
@@ -155,7 +155,9 @@ fn csv_cell(value: &Value) -> String {
     // JavaScript's \s: Unicode White_Space without U+0085, plus U+FEFF.
     let formula = text
         .trim_start_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-        .starts_with(['=', '+', '@', '-'])
+        .starts_with([
+            '=', '+', '@', '-', '\u{ff1d}', '\u{ff0b}', '\u{ff20}', '\u{ff0d}',
+        ])
         || text.starts_with(['\t', '\r', '\n']);
     let text = if formula { format!("'{text}") } else { text };
     format!("\"{}\"", text.replace('"', "\"\""))

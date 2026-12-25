@@ -14,8 +14,9 @@ use lamp::storage::atomic_write_json;
 
 /// Titles a spreadsheet would misread, or that need quoting, checked
 /// against the viewer's own csvCell.
-const AWKWARD: [&str; 10] = [
+const AWKWARD: [&str; 11] = [
     "=SUM(A1)",
+    "\u{ff1d}SUM(A1)",
     " +1",
     "@x",
     "-5",

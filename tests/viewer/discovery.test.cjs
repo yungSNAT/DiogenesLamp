@@ -88,6 +88,10 @@ test("CSV quotes newlines and neutralises spreadsheet formulas, with partial sco
   assert.ok(csv.startsWith("\uFEFF"));
   assert.ok(csv.includes('"\'=HYPERLINK(""bad"")\nnext"'));
   assert.ok(csv.includes("partial: seller unavailable"));
+  // Some spreadsheet locales read the full-width signs as formulas too.
+  for (const sign of "=+-@\uFF1D\uFF0B\uFF0D\uFF20") {
+    assert.ok(catalogueCsv([{...album, title: `${sign}1`}], "").includes(`"'${sign}1"`), sign);
+  }
 });
 
 test("visual suggestions stay bounded, reject uniform covers and honour dismissals", () => {
