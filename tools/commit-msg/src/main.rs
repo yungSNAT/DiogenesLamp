@@ -40,9 +40,14 @@ fn git(args: &[&str], quiet: bool) -> String {
 /// this guard was built from. It runs git only, never code from the tree, and
 /// stays silent when the source or the remote branch is unknown.
 fn warn_if_stale() {
-    let Some(source) = SOURCE else { return };
-    if let Some(remote) = stale_against(Path::new("."), source) {
-        eprintln!(
+    warn_if_stale_to(Path::new("."), SOURCE, &mut std::io::stderr());
+}
+
+fn warn_if_stale_to(dir: &Path, source: Option<&str>, out: &mut impl Write) {
+    let Some(source) = source else { return };
+    if let Some(remote) = stale_against(dir, source) {
+        let _ = writeln!(
+            out,
             "commit-msg: warning: the installed guard (source {source}) differs from the rules on {remote}; reinstall it as the header of .githooks/commit-msg says."
         );
     }
@@ -86,14 +91,19 @@ const RULE_FILES: [&str; 3] = [
     ".githooks/commit-msg",
 ];
 
-fn main() -> ExitCode {
+fn panic_line(payload: Option<&str>) -> String {
+    format!("commit-msg: {}", payload.unwrap_or("internal error"))
+}
+
+fn install_panic_hook() {
     // A check that cannot finish panics (exit 101), so Git refuses the commit.
     std::panic::set_hook(Box::new(|info| {
-        eprintln!(
-            "commit-msg: {}",
-            info.payload_as_str().unwrap_or("internal error")
-        );
+        eprintln!("{}", panic_line(info.payload_as_str()));
     }));
+}
+
+fn main() -> ExitCode {
+    install_panic_hook();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let path = match args.as_slice() {
         [flag] if flag == "--version" => {
@@ -148,7 +158,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::stale_against;
+    use super::{install_panic_hook, panic_line, stale_against, warn_if_stale_to};
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -227,6 +237,28 @@ mod tests {
             stale_against(&dir, "0000000000000000000000000000000000000000"),
             None
         );
+        let mut buf = Vec::new();
+        warn_if_stale_to(&dir, None, &mut buf);
+        assert!(buf.is_empty());
+        warn_if_stale_to(&dir, Some(&other), &mut buf);
+        assert!(buf.is_empty());
+        warn_if_stale_to(&dir, Some(&old), &mut buf);
+        let warning = String::from_utf8(buf).unwrap();
+        assert!(
+            warning.contains("differs from the rules on origin/HEAD"),
+            "{warning}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn panic_hook_formats_the_payload_and_restores_previous_hook() {
+        assert_eq!(panic_line(Some("hook probe")), "commit-msg: hook probe");
+        assert_eq!(panic_line(None), "commit-msg: internal error");
+        let prev = std::panic::take_hook();
+        install_panic_hook();
+        let caught = std::panic::catch_unwind(|| panic!("hook probe"));
+        std::panic::set_hook(prev);
+        assert!(caught.is_err());
     }
 }
