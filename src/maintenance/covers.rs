@@ -11,20 +11,25 @@ use crate::covers::{PreparedCover, prepare_cover};
 
 const MAX_COVER_WORKERS: usize = 8;
 
-fn run_cover_batch(paths: &[PathBuf]) -> Vec<Result<PreparedCover>> {
+fn run_cover_batch_with<T: Send>(
+    paths: &[PathBuf],
+    f: impl Fn(&Path) -> T + Sync,
+) -> Vec<Option<T>> {
     let workers = std::thread::available_parallelism()
         .map_or(1, std::num::NonZeroUsize::get)
         .min(MAX_COVER_WORKERS)
         .min(paths.len());
     if workers <= 1 {
-        return paths.iter().map(|p| prepare_cover(p)).collect();
+        return paths.iter().map(|p| Some(f(p))).collect();
     }
     let next = AtomicUsize::new(0);
-    let mut results: Vec<Option<Result<PreparedCover>>> = (0..paths.len()).map(|_| None).collect();
+    let mut results: Vec<Option<T>> = (0..paths.len()).map(|_| None).collect();
+    let mut panic_payload: Option<Box<dyn std::any::Any + Send>> = None;
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 let next = &next;
+                let f = &f;
                 scope.spawn(move || {
                     let mut local = Vec::new();
                     loop {
@@ -32,19 +37,33 @@ fn run_cover_batch(paths: &[PathBuf]) -> Vec<Result<PreparedCover>> {
                         if idx >= paths.len() {
                             break;
                         }
-                        local.push((idx, prepare_cover(&paths[idx])));
+                        local.push((idx, f(&paths[idx])));
                     }
                     local
                 })
             })
             .collect();
         for handle in handles {
-            for (idx, res) in handle.join().unwrap_or_default() {
-                results[idx] = Some(res);
+            match handle.join() {
+                Ok(local) => {
+                    for (idx, res) in local {
+                        results[idx] = Some(res);
+                    }
+                }
+                Err(payload) => {
+                    panic_payload.get_or_insert(payload);
+                }
             }
         }
     });
-    results.into_iter().flatten().collect()
+    if let Some(payload) = panic_payload {
+        std::panic::resume_unwind(payload);
+    }
+    results
+}
+
+fn run_cover_batch(paths: &[PathBuf]) -> Vec<Option<Result<PreparedCover>>> {
+    run_cover_batch_with(paths, prepare_cover)
 }
 
 struct BatchCounters {
@@ -89,13 +108,15 @@ fn process_shard_covers(
         }) {
             continue;
         }
-        if !seen_paths.insert(path.clone()) {
-            // Flush prior unique wave so duplicate thumb paths stay ordered.
+        let canonical = pyerr::resolve(&path);
+        if !seen_paths.insert(canonical.clone()) {
+            // Flush prior unique wave so duplicate thumb paths (and symlink
+            // aliases) stay ordered.
             changed |= flush_cover_wave(albums, &batch_indices, &batch_paths, counters)?;
             batch_indices.clear();
             batch_paths.clear();
             seen_paths.clear();
-            seen_paths.insert(path.clone());
+            seen_paths.insert(canonical);
         }
         on_first_touch()?;
         left -= 1;
@@ -121,7 +142,7 @@ fn flush_cover_wave(
     let mut pending = indices.iter().copied().zip(results).peekable();
     for (idx, value) in albums.iter_mut().enumerate() {
         if pending.peek().is_some_and(|(target, _)| *target == idx)
-            && let (Some((_, res)), Some(album)) = (pending.next(), value.as_object_mut())
+            && let (Some((_, Some(res))), Some(album)) = (pending.next(), value.as_object_mut())
         {
             match res {
                 Ok(prep) => {
@@ -456,5 +477,16 @@ mod tests {
             albums[0].as_object().unwrap()["thumb_version"].py_str(),
             albums[2].as_object().unwrap()["thumb_version"].py_str()
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "boom")]
+    fn run_cover_batch_propagates_worker_panic() {
+        let paths = vec![PathBuf::from("a"), PathBuf::from("b")];
+        let _ = run_cover_batch_with(&paths, |p| {
+            if p == Path::new("b") {
+                panic!("boom");
+            }
+        });
     }
 }

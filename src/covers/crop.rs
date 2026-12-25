@@ -609,5 +609,12 @@ mod tests {
                 direct.downsample_32x32(x0, y0, cw, ch)
             );
         }
+        // Small windows below 32 px exercise the `.max(sy0 + 1)` / `.max(sx0 + 1)` clamps.
+        for (x0, y0, cw, ch) in [(0, 0, 16, 16), (10, 12, 17, 23)] {
+            assert_eq!(
+                sat.downsample_32x32(x0, y0, cw, ch),
+                direct.downsample_32x32(x0, y0, cw, ch)
+            );
+        }
     }
 }

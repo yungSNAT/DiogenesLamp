@@ -494,11 +494,12 @@ mod tests {
         let stop = server.shutdown_handle();
         let handle = std::thread::spawn(move || server.serve_forever());
         let send = |headers: &[(&str, &str)]| {
+            use std::fmt::Write as _;
             let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
             let mut req =
                 format!("GET /data/catalog/large.json HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n");
             for (k, v) in headers {
-                req.push_str(&format!("{k}: {v}\r\n"));
+                let _ = write!(req, "{k}: {v}\r\n");
             }
             req.push_str("\r\n");
             s.write_all(req.as_bytes()).unwrap();

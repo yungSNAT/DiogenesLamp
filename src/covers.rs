@@ -297,10 +297,10 @@ fn resize_luma(w: usize, h: usize, pixels: &[u8], out_w: usize, out_h: usize) ->
     out
 }
 
-/// Format `bytes` as lower-case ASCII hex using a stack buffer.
-pub(crate) fn hex_lower<const N: usize>(bytes: &[u8]) -> String {
+/// Format 12 digest bytes as 24 lower-case ASCII hex digits on the stack.
+fn hex_lower_12(bytes: &[u8; 12]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut buf = [0u8; N];
+    let mut buf = [0u8; 24];
     for (dst, &b) in buf.as_chunks_mut::<2>().0.iter_mut().zip(bytes) {
         dst[0] = HEX[usize::from(b >> 4)];
         dst[1] = HEX[usize::from(b & 0x0f)];
@@ -313,7 +313,9 @@ pub(crate) fn hex_lower<const N: usize>(bytes: &[u8]) -> String {
 /// The first 12 digest bytes identify a thumbnail in the viewer cache.
 pub(crate) fn thumb_version(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
-    hex_lower::<24>(&digest[..12])
+    let mut prefix = [0u8; 12];
+    prefix.copy_from_slice(&digest[..12]);
+    hex_lower_12(&prefix)
 }
 
 fn empty_cover_facts(data: &[u8]) -> Map {
@@ -565,6 +567,29 @@ pub fn resize_cover(path: &Path) -> Result<bool> {
     Ok(resize_opened(&opened, path)?.is_some())
 }
 
+fn post_encode_facts_within(
+    format: ImageFormat,
+    image: &DynamicImage,
+    encoded: Vec<u8>,
+    max_bytes: u64,
+) -> Map {
+    if encoded.len() as u64 > max_bytes {
+        return Map::new();
+    }
+    let mut facts = empty_cover_facts(&encoded);
+    if matches!(format, ImageFormat::Jpeg) {
+        // Re-decode the lossy JPEG in memory so hashes match `cover_facts`.
+        if let Some(reopened) = identify(encoded)
+            && let Ok(decoded) = reopened.decode()
+        {
+            insert_cover_hashes(&mut facts, reopened.orientation, &decoded);
+        }
+    } else {
+        insert_cover_hashes(&mut facts, 1, image);
+    }
+    facts
+}
+
 /// Resize (when needed) and fingerprint a cover with a single disk read.
 pub(crate) fn prepare_cover(path: &Path) -> Result<PreparedCover> {
     let before_bytes = std::fs::metadata(path)
@@ -587,17 +612,7 @@ pub(crate) fn prepare_cover(path: &Path) -> Result<PreparedCover> {
         });
     };
     let after_bytes = encoded.len() as u64;
-    let mut facts = empty_cover_facts(&encoded);
-    if matches!(opened.format, ImageFormat::Jpeg) {
-        // Re-decode the lossy JPEG in memory so hashes match `cover_facts`.
-        if let Some(reopened) = identify(encoded)
-            && let Ok(decoded) = reopened.decode()
-        {
-            insert_cover_hashes(&mut facts, reopened.orientation, &decoded);
-        }
-    } else {
-        insert_cover_hashes(&mut facts, 1, &image);
-    }
+    let facts = post_encode_facts_within(opened.format, &image, encoded, 8 * 1024 * 1024);
     Ok(PreparedCover {
         resized: true,
         before_bytes,
@@ -609,6 +624,12 @@ pub(crate) fn prepare_cover(path: &Path) -> Result<PreparedCover> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn post_encode_facts_returns_empty_above_size_limit() {
+        let img = DynamicImage::ImageRgb8(image::RgbImage::new(2, 2));
+        assert!(post_encode_facts_within(ImageFormat::Png, &img, vec![0; 2], 1).is_empty());
+    }
 
     #[test]
     fn thumbnail_sizes_follow_pillow() {
