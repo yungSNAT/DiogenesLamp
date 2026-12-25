@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed an internal design comment from `viewer/index.html` and deduplicated the Unix process-group interrupt tests in `src/cli.rs`.
+
 ## 0.1.7 (2026-12-25)
 
 - `lamp scrape` now treats HTTP 567 responses as immediate non-retryable blocks (counting towards the 3-block abort and thumbnail disable limits) and aborts a seller after 10 consecutive album fetch failures without confirming missing albums as gone on a short listing.
