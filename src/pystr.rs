@@ -45,7 +45,7 @@ pub fn is_printable(c: char) -> bool {
 
 /// `unicodedata.category(c)[0] in "LN"`.
 pub fn is_letter_or_number(c: char) -> bool {
-    in_ranges(pytables::LETTER_OR_NUMBER, c)
+    in_ranges(pytables::ALNUM, c)
 }
 
 /// `unicodedata.decimal(c)`.
