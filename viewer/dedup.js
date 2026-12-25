@@ -188,7 +188,7 @@ function titleWeight(normalized) {
  * @param {Set<string>} [precomputedKeys]
  */
 function dupKey(album, precomputedKeys) {
-  const keys = precomputedKeys ?? itemKeys(album.links || []);
+  const keys = precomputedKeys instanceof Set ? precomputedKeys : itemKeys(album.links || []);
   if (keys.size === 1) return `i:${keys.values().next().value}`;
   const title = normTitle(album.title);
   if (titleWeight(title) < _TITLE_MIN_WEIGHT) return null;

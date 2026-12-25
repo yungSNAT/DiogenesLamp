@@ -15,7 +15,7 @@ const SEARCH_WORDS = typeof module !== "undefined" ? require("./kinds.js") : { s
 
 /** @param {SearchAlbum} album @param {Set<string>} [precomputedKeys] */
 function prepareAlbumSearch(album, precomputedKeys) {
-  const keys = precomputedKeys ? [...precomputedKeys] : [...SEARCH_DEDUP.itemKeys(album.links || [])];
+  const keys = precomputedKeys instanceof Set ? [...precomputedKeys] : [...SEARCH_DEDUP.itemKeys(album.links || [])];
   album.title_lc = SEARCH_DEDUP.fastNfkc(album.title || "").toLowerCase();
   ({ gloss: album.gloss, traits: album.traits } = SEARCH_WORDS.readWords(album.title_lc));
   album.description_lc = SEARCH_DEDUP.fastNfkc(album.description || "").toLowerCase();

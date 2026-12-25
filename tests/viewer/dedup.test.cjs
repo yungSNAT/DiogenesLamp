@@ -312,3 +312,18 @@ test("newestListings handles >15-digit IDs, leading zeros, timezone offsets, inv
     "10": "abc",
   });
 });
+
+test("dupKey stays safe when passed directly to Array.prototype.map", () => {
+  const rows = [
+    album({ id: "1", seller: "one", links: [{ url: "https://weidian.com/item.html?itemID=7" }] }),
+    album({ id: "2", seller: "one", links: [{ url: "https://item.taobao.com/item.htm?id=42" }] }),
+    album({ id: "3", seller: "one", title: "Long Product Name ss26 brown", links: [] }),
+    album({ id: "4", seller: "one", title: null, links: [] }),
+  ];
+  assert.deepEqual(rows.map(dupKey), [
+    "i:weidian:7",
+    "i:taobao:42",
+    "t:one:longproductnamess26brown",
+    null,
+  ]);
+});

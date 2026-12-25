@@ -347,3 +347,13 @@ test("prepareAlbumSearch produces identical output with precomputed itemKeys on 
     assert.deepEqual(shared, direct);
   }
 });
+
+test("prepareAlbumSearch stays safe when passed directly to Array.prototype.map", () => {
+  const rows = [
+    { id: "1", seller: "one", title: "Blue shirt", links: [{ url: "https://weidian.com/item.html?itemID=7" }] },
+    { id: "2", seller: "one", title: "Black hoodie", links: [{ url: "https://item.taobao.com/item.htm?id=42" }] },
+  ];
+  rows.map(prepareAlbumSearch);
+  assert.deepEqual(rows.map(r => r.search_keys), [["weidian:7"], ["taobao:42"]]);
+  assert.deepEqual(rows.map(r => r.search_ids), [["1", "7"], ["2", "42"]]);
+});
