@@ -761,4 +761,26 @@ mod tests {
             RuntimeError::BacktrackLimitExceeded,
         )));
     }
+
+    #[test]
+    fn translate_rewrites_class_spaces_and_leading_closing_brackets() {
+        let spaces = super::translate(r"[\s]");
+        assert_eq!(spaces, format!("(?-i:[{}])", *super::SPACE));
+        assert_eq!(super::translate(r"[]a]"), r"[\]a]");
+    }
+
+    #[test]
+    #[should_panic(expected = "unsupported escape in a class")]
+    fn translate_refuses_unsupported_class_escapes() {
+        let _ = super::translate(r"[\W]");
+    }
+
+    #[test]
+    fn technical_phrase_skips_nested_credit_and_byline_spans() {
+        assert!(!super::prose_credit(
+            "implemented with cursor-based pagination"
+        ));
+        assert!(!super::prose_credit("authored by Alice, add Claude"));
+        assert!(super::prose_credit("authored by Alice and Claude"));
+    }
 }

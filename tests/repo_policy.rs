@@ -75,7 +75,7 @@ jobs:
       - run: cargo clippy --locked --all-targets --manifest-path tools/commit-msg/Cargo.toml -- -D warnings
         if: *check-hook
       - run: cargo test --locked --manifest-path tools/commit-msg/Cargo.toml
-        if: *check-hook
+        if: matrix.os != 'ubuntu-latest' && matrix.os != 'windows-latest' && (needs.platforms.result != 'success' || needs.platforms.outputs.reuse_hook != 'true')
       # Coverage runs on Linux and Windows, as some code runs on only one of them;
       # Codecov merges the 2 reports. It needs llvm-tools and a prebuilt
       # cargo-llvm-cov, with no fallback to compiling it. Paths are made relative
@@ -92,14 +92,19 @@ jobs:
         shell: bash
         run: |
           cargo llvm-cov --locked --remap-path-prefix --lcov --output-path coverage-rust.lcov
+          cargo llvm-cov --locked --manifest-path tools/commit-msg/Cargo.toml --remap-path-prefix --lcov --output-path coverage-commit-msg.lcov
           if [ "$RUNNER_OS" = Windows ]; then
-            sed -i '/^SF:/s|\\|/|g' coverage-rust.lcov
+            sed -i '/^SF:/s|\\|/|g' coverage-rust.lcov coverage-commit-msg.lcov
           fi
+          sed -i 's|^SF:src/|SF:tools/commit-msg/src/|' coverage-commit-msg.lcov
+          awk '/^SF:/ { seen++; if ($0 !~ /^SF:tools\/commit-msg\/src\//) { print "unexpected: " $0; bad = 1 } } END { exit bad || !seen }' coverage-commit-msg.lcov
       - uses: actions/upload-artifact@<pin>
         if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest')
         with:
           name: ${{ matrix.os == 'ubuntu-latest' && 'coverage-rust' || 'coverage-rust-windows' }}
-          path: coverage-rust.lcov
+          path: |
+            coverage-rust.lcov
+            coverage-commit-msg.lcov
           retention-days: 1
       # Nothing in CI reads target/release/lamp; keep release compilation on main,
       # manual runs and release.yml instead of repeating it on every PR matrix leg.
@@ -270,11 +275,17 @@ jobs:
           path: reports
       - name: Hold line coverage at 100%
         run: |
+          for report in \
+            reports/coverage-rust/coverage-rust.lcov reports/coverage-rust-windows/coverage-rust.lcov \
+            reports/coverage-rust/coverage-commit-msg.lcov reports/coverage-rust-windows/coverage-commit-msg.lcov; do
+            grep -q '^DA:' "$report" || { echo "missing coverage lines in $report"; exit 1; }
+          done
           awk -F'[:,]' '/^SF:/ { file = substr($0, 4) }
             /^DA:/ { key = file ":" $2; if (!(key in count) || $3 > count[key]) count[key] = $3 }
             END { for (key in count) { lines++; if (count[key] == 0) { print key; missed = 1 } }
                   exit missed || !lines }' \
-            reports/coverage-rust/coverage-rust.lcov reports/coverage-rust-windows/coverage-rust.lcov
+            reports/coverage-rust/coverage-rust.lcov reports/coverage-rust-windows/coverage-rust.lcov \
+            reports/coverage-rust/coverage-commit-msg.lcov reports/coverage-rust-windows/coverage-commit-msg.lcov
 
   # The upload runs apart from the tests so the OIDC token is never available
   # while test code runs. A Codecov outage fails only this job.
@@ -301,7 +312,7 @@ jobs:
       - uses: codecov/codecov-action@<pin>
         with:
           use_oidc: true
-          files: reports/coverage-rust/coverage-rust.lcov,reports/coverage-rust-windows/coverage-rust.lcov
+          files: reports/coverage-rust/coverage-rust.lcov,reports/coverage-rust-windows/coverage-rust.lcov,reports/coverage-rust/coverage-commit-msg.lcov,reports/coverage-rust-windows/coverage-commit-msg.lcov
           disable_search: true
           fail_ci_if_error: true
 "#;
