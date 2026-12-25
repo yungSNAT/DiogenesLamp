@@ -174,10 +174,41 @@ jobs:
         include:
           - { os: ubuntu-24.04-arm, image: ubuntu-24.04-arm }
           - { os: windows-11-arm, image: windows-11-arm }
-          - { os: macos-latest, image: macos-15 }
           - { os: macos-15-intel, image: macos-15-intel }
     runs-on: ${{ matrix.image }}
     steps: *test-steps
+
+  # The main ruleset requires this exact check name; keep it outside the matrix
+  # so a documentation-only skip still reports test (macos-latest) as skipped.
+  test-macos:
+    needs: platforms
+    if: *test-platforms
+    name: test (macos-latest)
+    timeout-minutes: 30
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@<pin>
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@<pin>
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: Swatinem/rust-cache@<pin>
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked
+      - run: cargo fmt --check --manifest-path tools/commit-msg/Cargo.toml
+        if: *check-hook
+      - run: cargo clippy --locked --all-targets --manifest-path tools/commit-msg/Cargo.toml -- -D warnings
+        if: *check-hook
+      - run: cargo test --locked --manifest-path tools/commit-msg/Cargo.toml
+        if: *check-hook
+      - if: github.event_name != 'pull_request'
+        run: cargo build --locked --release
 
   # Linux releases are statically linked against musl (with mimalloc), so run
   # the test suite on musl in CI to catch libc differences before a tag.
