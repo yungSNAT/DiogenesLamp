@@ -365,6 +365,20 @@ fn nonsense_numeric_args_are_usage_errors() {
     }
 }
 
+#[test]
+fn rps_below_floor_is_rejected() {
+    let err = lamp::cli::build_parser()
+        .try_get_matches_from(["lamp", "scrape", "--rps", "0.00000000000000000001"])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("1e-9"), "{err}");
+    assert!(
+        lamp::cli::build_parser()
+            .try_get_matches_from(["lamp", "scrape", "--rps", "1e-9"])
+            .is_ok()
+    );
+}
+
 /// The help lists every command and option with no default annotations, and
 /// `-hh` is help too.
 #[test]

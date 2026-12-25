@@ -9,7 +9,14 @@ pub(super) fn latin1(b: u8) -> u8 {
     b
 }
 
-pub(super) fn handle(stream: &TcpStream, viewer: &Viewer, data_dir: &Path, port: u16) {
+pub(super) fn handle(
+    stream: &TcpStream,
+    viewer: &Viewer,
+    data_dir: &Path,
+    port: u16,
+    shard_cache: &ShardCache,
+    shard_hashes: &AtomicUsize,
+) {
     // The request line and headers share one deadline: the per-read timeout
     // alone restarts on every byte.
     let mut reader = BufReader::new(Deadline {
@@ -35,6 +42,8 @@ pub(super) fn handle(stream: &TcpStream, viewer: &Viewer, data_dir: &Path, port:
         headers: Vec::new(),
         status: 0,
         shard_etag: None,
+        shard_cache,
+        shard_hashes,
         buffer: Vec::new(),
         write_failed: false,
     };

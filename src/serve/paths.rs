@@ -138,6 +138,44 @@ pub(super) fn posix_normpath(path: &str) -> String {
     }
 }
 
+/// Strip query and fragment components and percent-decode a request path.
+pub(super) fn unquote_path(path: &str) -> String {
+    pyurl::unquote(
+        path.split('?')
+            .next()
+            .unwrap_or("")
+            .split('#')
+            .next()
+            .unwrap_or(""),
+    )
+}
+
+/// Build a path under `data_dir` from a `/data/` request without joining
+/// attacker-controlled roots, drives, backslashes or escaping `..` segments.
+pub(crate) fn data_target(data_dir: &Path, path: &str) -> Option<PathBuf> {
+    let clean = unquote_path(path);
+    let relative = clean.strip_prefix("/data/")?;
+    if relative.starts_with('/') || relative.contains(['\\', ':', '\0']) {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for comp in relative.split('/') {
+        if comp.is_empty() || comp == "." {
+            continue;
+        }
+        if comp == ".." {
+            parts.pop()?;
+        } else {
+            parts.push(comp);
+        }
+    }
+    let mut target = data_dir.to_path_buf();
+    for part in parts {
+        target.push(part);
+    }
+    Some(target)
+}
+
 /// The words `translate_path` keeps: no drive, separator, `.` or `..`.
 pub(super) fn kept_words(path: &str) -> (Vec<String>, bool) {
     let path = path.split('#').next().unwrap_or("");
