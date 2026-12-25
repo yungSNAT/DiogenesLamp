@@ -361,3 +361,57 @@ fn restore_stops_when_the_current_files_cannot_be_saved() {
     let saved = std::fs::read_dir(dir.path().join("snapshots")).unwrap();
     assert_eq!(saved.count(), 1);
 }
+
+/// A zip of empty members `names`, each declaring `size` bytes in a ZIP64
+/// field.
+fn zip_declaring(names: &[&str], size: u64) -> Vec<u8> {
+    let (mut zip, mut central) = (Vec::new(), Vec::new());
+    for name in names {
+        let offset = (zip.len() as u32).to_le_bytes();
+        let len = (name.len() as u16).to_le_bytes();
+        zip.extend([b"PK\x03\x04", &[0; 22][..], &len, &[0; 2], name.as_bytes()].concat());
+        central.extend([b"PK\x01\x02", &[0; 20][..], &[0xff; 4], &len, &[12, 0]].concat());
+        central.extend([&[0; 10][..], &offset, name.as_bytes(), &[1, 0, 8, 0]].concat());
+        central.extend(size.to_le_bytes());
+    }
+    let count = (names.len() as u16).to_le_bytes();
+    let (at, len) = (zip.len() as u32, central.len() as u32);
+    zip.extend(central);
+    zip.extend([b"PK\x05\x06", &[0; 4][..], &count, &count].concat());
+    zip.extend([&len.to_le_bytes()[..], &at.to_le_bytes(), &[0; 2]].concat());
+    zip
+}
+
+#[test]
+fn restore_does_not_trust_the_sizes_a_snapshot_declares() {
+    let dir = common::tmp();
+    let archive = dir.path().join("declared.zip");
+    // Two sizes whose sum wraps to 0.
+    let huge = zip_declaring(&["index.json", "catalog/a.json"], 1 << 63);
+    std::fs::write(&archive, huge).unwrap();
+    let error = restore(dir.path(), &archive).unwrap_err();
+    assert_eq!(error.to_string(), "snapshot exceeds recovery limits");
+
+    // A member that unpacks to more than the size the limit was checked on,
+    // which the zip crate refuses.
+    make_zip(&archive, &[("index.json", br#"{"sellers": []}"#.to_vec())]);
+    let mut bytes = std::fs::read(&archive).unwrap();
+    let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    bytes[central + 24..central + 28].copy_from_slice(&1u32.to_le_bytes());
+    std::fs::write(&archive, bytes).unwrap();
+    let error = restore(dir.path(), &archive).unwrap_err();
+    assert!(matches!(error, lamp::errors::Error::BadZip(_)), "{error:?}");
+    assert!(!dir.path().join("index.json").exists());
+}
+
+// A folder that cannot be listed is an error, not an empty one: the snapshot
+// would leave its files out without a word.
+#[test]
+fn snapshot_refuses_a_metadata_folder_it_cannot_list() {
+    let dir = common::tmp();
+    catalogue(dir.path());
+    write(&dir.path().join("runs"), "not a folder");
+    let error = snapshot(dir.path()).unwrap_err();
+    assert!(matches!(error, lamp::errors::Error::Os(_)), "{error:?}");
+    assert!(!dir.path().join("snapshots").exists());
+}

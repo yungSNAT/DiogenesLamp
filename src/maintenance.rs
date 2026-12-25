@@ -12,7 +12,7 @@ use crate::locking::CatalogueLock;
 use crate::pyerr::{self, Call};
 use crate::pyjson::{self, Map, Value};
 use crate::schema::{canonical_album, data_path, validate_metadata};
-use crate::storage::{atomic_write_json, truthy};
+use crate::storage::{atomic_write_json, create_temp, truthy};
 
 mod covers;
 mod export;
@@ -42,13 +42,16 @@ pub fn read_metadata(path: &Path, relative: &str) -> Result<Value> {
 }
 
 /// `sorted(dir.glob("*.json"))`: case-insensitive matching and ordering on
-/// Windows, as pathlib does there.
-fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+/// Windows, as pathlib does there. A missing folder holds none; one that
+/// cannot be listed is an error, so no caller takes part of it for the whole.
+fn json_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.and_then(Iterator::collect::<std::io::Result<Vec<_>>>),
     };
     let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok())
+        .map_err(|e| Error::Os(pyerr::os_error(&e, Call::Os, dir)))?
+        .into_iter()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| {
             if cfg!(windows) {
@@ -63,10 +66,10 @@ fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
     } else {
         names.sort();
     }
-    names
+    Ok(names
         .into_iter()
         .map(|n| (n.clone(), dir.join(n)))
-        .collect()
+        .collect())
 }
 
 /// Metadata files as (relative posix path, path), plus total byte size.
@@ -77,7 +80,7 @@ pub(super) fn metadata_files_sized(root: &Path) -> Result<(Vec<(String, PathBuf)
         files.push(("index.json".to_string(), index));
     }
     for dir in ["catalog", "runs"] {
-        for (name, path) in json_files(&root.join(dir)) {
+        for (name, path) in json_files(&root.join(dir))? {
             files.push((format!("{dir}/{name}"), path));
         }
     }
@@ -273,12 +276,6 @@ pub fn diagnose(root: &Path) -> Map {
         Value::Array(issues.into_iter().map(Value::Str).collect()),
     );
     report
-}
-
-fn random_hex(n: usize) -> String {
-    let mut bytes = vec![0u8; n.div_ceil(2)];
-    let _ = getrandom::fill(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()[..n].to_string()
 }
 
 fn zip_time(path: &Path) -> zip::DateTime {
