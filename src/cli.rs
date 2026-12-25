@@ -55,6 +55,8 @@ fn positive_int(text: &str) -> Result<i128, String> {
     Ok(value)
 }
 
+const MIN_POSITIVE_FLOAT: f64 = 1e-9;
+
 fn positive_float(text: &str) -> Result<f64, String> {
     let value = number_shaped(text)
         .then(|| pystr::parse_float(text))
@@ -62,6 +64,9 @@ fn positive_float(text: &str) -> Result<f64, String> {
         .ok_or("must be a number")?;
     if !value.is_finite() || value <= 0.0 {
         return Err("must be a finite number greater than 0".into());
+    }
+    if value < MIN_POSITIVE_FLOAT {
+        return Err("must be at least 1e-9".into());
     }
     Ok(value)
 }

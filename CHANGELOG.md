@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `lamp serve` and `lamp demo` now reject `/data/` paths containing backslashes, colons, leading slashes after `/data/`, null bytes or escaping parent segments before path resolution, refuse cross-site `/data/` requests, cache catalogue shard ETags by file path, size and modification time, and stream shard responses in chunks instead of loading entire files into memory.
+- `lamp scrape --rps` now requires at least `1e-9` requests per second, and `RateLimiter` and `SystemClock::sleep` clamp extreme intervals to finite durations.
+
 ## 0.1.6 (2026-12-22)
 
 - Choose Light, Dark or OLED in the viewer. OLED uses pure black and Dark uses onyx. The viewer follows the system theme until you choose one.

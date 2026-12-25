@@ -33,6 +33,7 @@ pub const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 /// The longest one `Retry-After` header can hold up a request.
 pub const MAX_RETRY_AFTER_SECS: f64 = 60.0;
+const MAX_RATE_GAP_SECS: f64 = 1e18;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const IMAGE_MIMES: [(&str, &[&str]); 3] = [
     ("JPEG", &["image/jpeg", "image/jpg"]),
@@ -80,6 +81,22 @@ impl Default for SystemClock {
     }
 }
 
+fn sleep_duration(seconds: f64) -> Duration {
+    if seconds.is_nan() || seconds <= 0.0 {
+        Duration::ZERO
+    } else {
+        Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
+    }
+}
+
+fn gap_secs(rps: f64) -> f64 {
+    if rps.is_nan() || rps <= 0.0 {
+        MAX_RATE_GAP_SECS
+    } else {
+        (1.0 / rps).min(MAX_RATE_GAP_SECS)
+    }
+}
+
 impl Clock for SystemClock {
     fn now(&self) -> f64 {
         self.start.elapsed().as_secs_f64()
@@ -88,7 +105,7 @@ impl Clock for SystemClock {
     fn sleep(&self, seconds: f64) {
         // Differential builds answer from local fixtures and never wait.
         if seconds > 0.0 && !cfg!(feature = "fixture-transport") {
-            std::thread::sleep(Duration::from_secs_f64(seconds));
+            std::thread::sleep(sleep_duration(seconds));
         }
     }
 }
@@ -109,11 +126,11 @@ impl RateLimiter {
         clock: Arc<dyn Clock>,
     ) -> RateLimiter {
         RateLimiter {
-            global_gap: 1.0 / global_rps,
-            host_gap: 1.0 / host_rps,
+            global_gap: gap_secs(global_rps),
+            host_gap: gap_secs(host_rps),
             overrides: overrides
                 .iter()
-                .map(|(h, rps)| ((*h).to_string(), 1.0 / rps))
+                .map(|(h, rps)| ((*h).to_string(), gap_secs(*rps)))
                 .collect(),
             clock,
             state: Mutex::new((f64::NEG_INFINITY, HashMap::new())),
@@ -526,5 +543,18 @@ mod tests {
         let mut response = ureq_response(response);
         let error = read_all(&mut *response).unwrap_err();
         assert!(error.contains("connection reset"), "{error}");
+    }
+
+    #[test]
+    fn sleep_duration_and_gap_secs_handle_bounds_and_nan() {
+        assert_eq!(sleep_duration(1e20), Duration::MAX);
+        assert_eq!(sleep_duration(f64::INFINITY), Duration::MAX);
+        assert_eq!(sleep_duration(0.0), Duration::ZERO);
+        assert_eq!(sleep_duration(f64::NAN), Duration::ZERO);
+        assert_eq!(sleep_duration(1.5), Duration::from_millis(1500));
+        assert_eq!(gap_secs(f64::NAN), MAX_RATE_GAP_SECS);
+        assert_eq!(gap_secs(0.0), MAX_RATE_GAP_SECS);
+        assert_eq!(gap_secs(1e-20), MAX_RATE_GAP_SECS);
+        assert_eq!(gap_secs(4.0), 0.25);
     }
 }

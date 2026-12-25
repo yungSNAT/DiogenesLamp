@@ -15,6 +15,8 @@ pub(super) struct Handler<'a> {
     pub(super) headers: Vec<(String, String)>,
     pub(super) status: u16,
     pub(super) shard_etag: Option<String>,
+    pub(super) shard_cache: &'a ShardCache,
+    pub(super) shard_hashes: &'a AtomicUsize,
     pub(super) buffer: Vec<u8>,
     /// A failed header write leaves the socket unusable, so no body follows.
     pub(super) write_failed: bool,
@@ -95,20 +97,16 @@ impl Handler<'_> {
     }
 
     fn translate_path(&self, path: &str) -> Resolved {
-        let clean = pyurl::unquote(
-            path.split('?')
-                .next()
-                .unwrap_or("")
-                .split('#')
-                .next()
-                .unwrap_or(""),
-        );
+        let clean = unquote_path(path);
         let refused = || Resolved::Disk(self.data_dir.join(REFUSED), false);
         if clean.contains('\0') {
             return refused();
         }
-        if let Some(relative) = clean.strip_prefix("/data/") {
-            let candidate = pyerr::resolve(&self.data_dir.join(relative));
+        if clean.starts_with("/data/") {
+            let Some(joined) = data_target(self.data_dir, path) else {
+                return refused();
+            };
+            let candidate = pyerr::resolve(&joined);
             if candidate.starts_with(pyerr::resolve(self.data_dir)) {
                 return Resolved::Disk(candidate, false);
             }
@@ -133,17 +131,96 @@ impl Handler<'_> {
         }
     }
 
+    fn own_origin(&self, origin: &str) -> bool {
+        self.header("Host")
+            .is_some_and(|host| origin.strip_prefix("http://") == Some(host))
+    }
+
+    fn own_referer(&self, referer: &str) -> bool {
+        self.header("Host").is_some_and(|host| {
+            referer
+                .strip_prefix("http://")
+                .and_then(|rest| rest.strip_prefix(host))
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with(['/', '?', '#']))
+        })
+    }
+
+    fn cross_site_data_request(&self) -> bool {
+        let mut origins = 0usize;
+        let mut referers = 0usize;
+        for (key, value) in &self.headers {
+            let value = value.trim();
+            if key.eq_ignore_ascii_case("Sec-Fetch-Site")
+                && !matches!(value.to_ascii_lowercase().as_str(), "same-origin" | "none")
+            {
+                return true;
+            }
+            if key.eq_ignore_ascii_case("Origin") {
+                origins += 1;
+                if origins > 1 || !self.own_origin(value) {
+                    return true;
+                }
+            }
+            if key.eq_ignore_ascii_case("Referer") {
+                referers += 1;
+                if referers > 1 || !self.own_referer(value) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn shard_etag_for(
+        &self,
+        shard: PathBuf,
+        file: &mut std::fs::File,
+        len: u64,
+        modified: SystemTime,
+    ) -> Option<String> {
+        let cached = self
+            .shard_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&shard)
+            .filter(|tag| tag.len == len && tag.modified == modified)
+            .map(|tag| tag.etag.clone());
+        if let Some(etag) = cached {
+            return Some(etag);
+        }
+        let (etag, hashed) = hash_shard(file).ok()?;
+        file.rewind().ok()?;
+        self.shard_hashes.fetch_add(1, Ordering::Relaxed);
+        let unchanged = hashed == len
+            && file
+                .metadata()
+                .is_ok_and(|m| m.len() == len && m.modified().ok() == Some(modified));
+        if unchanged {
+            let mut cache = self
+                .shard_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cache.get(&shard).is_none_or(|old| old.modified <= modified) {
+                cache.insert(
+                    shard,
+                    ShardTag {
+                        len,
+                        modified,
+                        etag: etag.clone(),
+                    },
+                );
+            }
+        }
+        Some(etag)
+    }
+
     /// `POST /find-photo`. Any page open in the browser can reach this
     /// server, so only the viewer's own origin may ask, and every header is
     /// checked before a byte of the image is read. The image, bounded by the
     /// request deadline and `MAX_IMAGE_BYTES`, stays in memory.
     pub(super) fn find_photo(&mut self, body: &mut impl Read) {
         // `handle` has already refused a Host that is not this server's.
-        let own_page = self.header("Host").is_some_and(|host| {
-            self.header("Origin")
-                .and_then(|o| o.strip_prefix("http://"))
-                == Some(host)
-        });
+        let own_page = self.header("Origin").is_some_and(|o| self.own_origin(o));
         let media = self
             .header("Content-Type")
             .and_then(|t| t.split(';').next());
@@ -183,44 +260,52 @@ impl Handler<'_> {
         }
     }
 
-    /// DiogenesLamp's override: shards are served with a content ETag.
+    /// DiogenesLamp's override: shards are served with a cached content ETag.
     pub(super) fn send_head(&mut self) {
         self.shard_etag = None;
-        let request_path = pyurl::unquote(self.path.split('?').next().unwrap_or(""));
+        let request_path = unquote_path(&self.path);
+        if request_path.starts_with("/data/") && self.cross_site_data_request() {
+            self.send_error(
+                403,
+                Some("Forbidden"),
+                Some("Cross-site data request is not allowed"),
+            );
+            return;
+        }
         if request_path.starts_with("/data/catalog/")
             && request_path.ends_with(".json")
             && let Resolved::Disk(target, _) = self.translate_path(&self.path)
         {
             let shard = pyerr::resolve(&target);
             if shard.starts_with(pyerr::resolve(&self.data_dir.join("catalog")))
-                && let Ok(body) = std::fs::read(&shard)
+                && std::fs::metadata(&shard).is_ok_and(|m| m.is_file())
+                && let Ok(mut file) = std::fs::File::open(&shard)
+                && let Ok(meta) = file.metadata()
+                && let Ok(modified) = meta.modified()
             {
-                let digest = Sha256::digest(&body);
-                let etag = format!(
-                    "\"{}\"",
-                    digest
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>()
-                );
-                self.shard_etag = Some(etag.clone());
-                let validators = self.header("If-None-Match").unwrap_or("").to_string();
-                let matched = validators.split(',').any(|v| {
-                    let v = pystr::strip(v);
-                    let v = v.strip_prefix("W/").unwrap_or(v);
-                    v == "*" || v == etag
-                });
-                if matched {
-                    self.send_response(304, None);
+                let len = meta.len();
+                if let Some(etag) = self.shard_etag_for(shard, &mut file, len, modified) {
+                    self.shard_etag = Some(etag.clone());
+                    let validators = self.header("If-None-Match").unwrap_or("").to_string();
+                    let matched = validators.split(',').any(|v| {
+                        let v = pystr::strip(v);
+                        let v = v.strip_prefix("W/").unwrap_or(v);
+                        v == "*" || v == etag
+                    });
+                    if matched {
+                        self.send_response(304, None);
+                        self.end_headers();
+                        return;
+                    }
+                    self.send_response(200, None);
+                    self.send_header("Content-Type", "application/json");
+                    self.send_header("Content-Length", &len.to_string());
                     self.end_headers();
+                    if self.command != "HEAD" && !self.write_failed {
+                        let _ = stream_by_deadline(self.stream, &mut file, len);
+                    }
                     return;
                 }
-                self.send_response(200, None);
-                self.send_header("Content-Type", "application/json");
-                self.send_header("Content-Length", &body.len().to_string());
-                self.end_headers();
-                self.write_body(&body);
-                return;
             }
         }
         self.simple_send_head();
@@ -332,4 +417,34 @@ impl Handler<'_> {
             }
         }
     }
+}
+
+struct HashWriter(Sha256);
+
+impl Write for HashWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(super) fn hash_shard(reader: &mut impl Read) -> std::io::Result<(String, u64)> {
+    let mut sink = HashWriter(Sha256::new());
+    let hashed = std::io::copy(reader, &mut sink)?;
+    sink.flush()?;
+    let digest = sink.0.finalize();
+    Ok((
+        format!(
+            "\"{}\"",
+            digest
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        ),
+        hashed,
+    ))
 }
