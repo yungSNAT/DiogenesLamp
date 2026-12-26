@@ -139,14 +139,7 @@ fn rank(
         _ => "",
     };
     let prefix = pystr::prefix_chars(known, 10);
-    let shaped = prefix.len() == 10
-        && prefix.bytes().enumerate().all(|(i, b)| {
-            if i == 4 || i == 7 {
-                b == b'-'
-            } else {
-                b.is_ascii_digit()
-            }
-        });
+    let shaped = isodate::is_ymd_shape(prefix);
     if shaped && let Some(date) = isodate::parse_date(prefix) {
         return (is_live, is_preferred, date, id_order(id));
     }
