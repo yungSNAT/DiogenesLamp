@@ -10,6 +10,14 @@ function savedDataError(message) {
   notice.hidden = false;
 }
 const userStore = createUserStore(window, savedDataError);
+// A storage event can arrive while the browser is fetching saved-work.js.
+let savedDataChanged = false;
+function invalidateSavedSnapshot() { savedDataChanged = true; }
+window.addEventListener("storage", invalidateSavedSnapshot);
+function takeSavedSnapshot() {
+  window.removeEventListener("storage", invalidateSavedSnapshot);
+  return savedDataChanged ? null : userStore.snapshot();
+}
 const initialUserData = partitionUserEntries(userStore.snapshot());
 
 /** @type {import("./controller-types.js").ViewerState} */

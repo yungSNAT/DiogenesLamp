@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 
-function harness() {
+function harness(beforeController) {
   class Element {
     constructor() { this.value = ""; this.textContent = ""; this.hidden = false;
       this.open = false; this.disabled = false; this.children = []; this.events = {};
@@ -28,6 +28,7 @@ function harness() {
   const window = {localStorage: {get length() {return data.size;}, key: i => [...data.keys()][i] ?? null,
     getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)},
     addEventListener(event, callback) { (windowEvents[event] ||= []).push(callback); },
+    removeEventListener(event, callback) { windowEvents[event] = windowEvents[event].filter(fn => fn !== callback); },
     confirm: () => true};
   const context = {window, document: {getElementById: el, createElement: () => new Element(),
     body: {classList: {add() {}, remove() {}}}}, location: {href: "http://localhost/", search: ""},
@@ -45,7 +46,6 @@ function harness() {
     moveCursor(at) {context.cursor = at;}, savedDataError() {}};
   for (const name of ["user-store", "discovery", "dedup", "filters", "prefs", "agents", "catalogue", "kinds", "view-state", "shortlist", "shortcuts"])
     Object.assign(context, require(`../../viewer/${name}.js`));
-  context.userStore = context.createUserStore(window);
   context.state = {albums: [], filtered: [], albumAliases: {}, listingAliases: {}, favorites: new Set(), shortlist: new Map(),
     view: {filters: context.defaultFilters(), storedFilters: context.defaultFilters()},
     prefs: context.normalizePrefs({}), index: {sellers: []}, loadedSellers: 0, failedShards: [],
@@ -53,7 +53,12 @@ function harness() {
   context.els = {collection: el("collection-filter"), tag: el("tag-filter"),
     seller: el("seller-filter"), exportFavs: el("export-favs"), grid: el("grid")};
   vm.createContext(context);
+  const app = readFileSync(join(__dirname, "../../viewer/app.js"), "utf8");
+  const startup = app.match(/const userStore = [\s\S]*?const initialUserData = [^;]+;/)[0];
+  context.userStore = vm.runInContext(startup + "\nuserStore;", context);
+  beforeController?.(context, key => windowEvents.storage.forEach(fn => fn({key})));
   vm.runInContext(readFileSync(join(__dirname, "../../viewer/saved-work.js"), "utf8"), context);
+  assert.equal(windowEvents.storage.length, 1);
   context.downloadWork = text => downloads.push(JSON.parse(text));
   return {context, state: context.state, store: context.userStore, el, downloads, window,
     storageEvent(key) { for (const callback of windowEvents.storage || []) callback({key}); }};
@@ -68,6 +73,30 @@ function replace(h, trusted = true) {
   h.state.albumAliases = trusted ? {100: "200"} : {};
   h.context.refreshSavedState(false);
 }
+
+test("startup reuses the first scan unless another tab wrote before the controller loaded", () => {
+  let scans = 0;
+  function countReloads({userStore}) {
+    const load = userStore.load;
+    userStore.load = () => { scans++; return load(); };
+  }
+  harness(countReloads);
+  assert.equal(scans, 0);
+  const h = harness((context, notify) => {
+    countReloads(context);
+    const other = context.createUserStore(context.window);
+    other.set("search", "Recent", {q: "recent"});
+    notify("lamp.user.v1.search.Recent");
+    other.setInherited("favorite", "100", true);
+    notify("lamp.inherited.v1.favorite.100");
+  });
+  // Neither change should need a successful catalogue fetch to become visible.
+  assert.equal(scans, 1);
+  assert.equal(h.state.favorites.has("100"), true);
+  assert.ok(h.el("saved-search").options.some(option => option.value === "Recent"));
+  harness((context, notify) => { countReloads(context); notify(null); });
+  assert.equal(scans, 2);
+});
 
 test("inherited storage events refresh saved state, retain open drafts and preserve explicit saves", () => {
   const h = harness(); open(h, ["200", "300"]);

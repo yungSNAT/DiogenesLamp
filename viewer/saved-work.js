@@ -581,7 +581,7 @@ workEl("preview-form").addEventListener("submit", event => {
   workEl("preview-save-status").textContent = "Saved.";
 });
 
-refreshSavedState(false, userStore.snapshot());
+refreshSavedState(false, typeof takeSavedSnapshot === "function" ? takeSavedSnapshot() : null);
 if (!filtersFromURL(location.search)) {
   history.replaceState(null, "", filtersToURL(state.view.storedFilters));
 }
