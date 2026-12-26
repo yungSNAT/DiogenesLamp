@@ -88,10 +88,13 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
     if names.len() > MAX_METADATA_FILES || total > MAX_METADATA_BYTES {
         return value("snapshot exceeds recovery limits");
     }
-    let mut records: Vec<(String, Value)> = Vec::new();
+    let has_duplicate_names = archive.has_duplicate_names();
+    let mut records: Vec<(String, Value)> = Vec::with_capacity(names.len());
+    let mut by_name: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
         data_path(root, name, false)?;
-        if archive.has_duplicate_names() || records.iter().any(|(n, _)| n == name) {
+        if has_duplicate_names || by_name.insert(name.as_str(), records.len()).is_some() {
             return value("duplicate snapshot member");
         }
         let mut entry = archive
@@ -105,12 +108,13 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
         validate_metadata(&parsed, name)?;
         records.push((name.clone(), parsed));
     }
-    let Some((_, index)) = records.iter().find(|(n, _)| n == "index.json") else {
+    let Some(&index_pos) = by_name.get("index.json") else {
         return value("snapshot has no index");
     };
+    let index = &records[index_pos].1;
     for seller in sellers_of(index) {
         let shard = seller.get("shard").map(Value::py_str).unwrap_or_default();
-        if !records.iter().any(|(n, _)| *n == shard) {
+        if !by_name.contains_key(shard.as_str()) {
             return value("snapshot is missing an indexed shard");
         }
     }
@@ -124,11 +128,6 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
             atomic_write_json(&data_path(root, relative, false)?, payload)?;
         }
     }
-    let index = records
-        .iter()
-        .find(|(n, _)| n == "index.json")
-        .map(|(_, v)| v.clone())
-        .unwrap_or(Value::Null);
-    atomic_write_json(&data_path(root, "index.json", false)?, &index)?;
+    atomic_write_json(&data_path(root, "index.json", false)?, index)?;
     Ok(previous)
 }
