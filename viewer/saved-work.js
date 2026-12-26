@@ -60,24 +60,24 @@ function applyInheritedShortlist(persist = true) {
   return true;
 }
 
-function refreshSavedState(render = true) {
-  inheritDuplicateWork(userStore, state.albumAliases);
+/** @param {boolean} [render] @param {import("./user-store.js").UserEntry[] | null} [preloaded] */
+function refreshSavedState(render = true, preloaded = null) {
+  let entries = preloaded ?? userStore.load();
+  const copied = inheritDuplicateWork(userStore, state.albumAliases, entries);
+  if (copied > 0) entries = userStore.load();
   if (applyInheritedShortlist()) {
     if (typeof updateShortlistCount === "function") updateShortlistCount();
     if (typeof syncAllShortlistCards === "function") syncAllShortlistCards();
     if (workEl("shortlist-dialog").open) renderShortlistDialog();
   }
-  const entries = userStore.load();
-  /** @template {import("./user-store.js").UserKind} K @param {K} kind
-   * @returns {Map<string, import("./user-store.js").UserValues[K]>} */
-  const section = kind => new Map(entries.filter(e => e.kind === kind).map(e => [e.id, /** @type {import("./user-store.js").UserValues[K]} */ (e.value)]));
-  state.favorites = new Set(entries.filter(e => e.kind === "favorite" && e.value).map(e => e.id));
-  state.collections = section("collection");
-  state.tags = section("tags");
-  state.reviews = section("review");
+  const partitioned = partitionUserEntries(entries);
+  state.favorites = partitioned.favorites;
+  state.collections = partitioned.collections;
+  state.tags = partitioned.tags;
+  state.reviews = partitioned.reviews;
   selectOptions(els.collection, [...state.collections.values()], state.view.filters.collection);
   selectOptions(els.tag, [...state.tags.values()].flat(), state.view.filters.tag);
-  selectOptions(workEl("saved-search"), entries.filter(e => e.kind === "search" && e.value).map(e => e.id));
+  selectOptions(workEl("saved-search"), partitioned.searches);
   if (render) applyFilters();
   if (preview.open) {
     reconcilePreview(); updatePreviewFavourite(); updatePreviewShortlist();
@@ -105,11 +105,25 @@ function useFilters(filters) {
   window.scrollTo(0, 0);
   applyFilters();
 }
+// An import sends one storage event per field. Show the first change immediately,
+// then read the latest values once for the rest of the burst, even in a hidden tab.
+let savedEvents = 0;
+function refreshFromStorage() {
+  savedEvents++;
+  if (savedEvents > 1) return;
+  setTimeout(() => {
+    const changedAgain = savedEvents > 1;
+    savedEvents = 0;
+    if (changedAgain) refreshSavedState();
+  }, 16);
+  refreshSavedState();
+}
+
 window.addEventListener("popstate", () => useFilters(filtersFromURL(location.search) || defaultFilters()));
 window.addEventListener("storage", event => {
   const { key: storageKey } = event;
-  if (storageKey === null || storageKey.startsWith(USER_PREFIX) ||
-      storageKey.startsWith(INHERITED_PREFIX)) refreshSavedState();
+  if (storageKey === null) refreshSavedState();
+  else if (storageKey.startsWith(USER_PREFIX) || storageKey.startsWith(INHERITED_PREFIX)) refreshFromStorage();
   if (storageKey === null || storageKey === PREFS_STORAGE_KEY) {
     state.prefs = readPrefs(window);
     showPrefs();
@@ -567,7 +581,7 @@ workEl("preview-form").addEventListener("submit", event => {
   workEl("preview-save-status").textContent = "Saved.";
 });
 
-refreshSavedState(false);
+refreshSavedState(false, typeof takeSavedSnapshot === "function" ? takeSavedSnapshot() : null);
 if (!filtersFromURL(location.search)) {
   history.replaceState(null, "", filtersToURL(state.view.storedFilters));
 }

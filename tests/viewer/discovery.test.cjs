@@ -265,3 +265,99 @@ test("titles carry an English gloss of their Chinese words and the traits the fi
   assert.deepEqual(filtersFromURL(filtersToURL({colour: "black", fit: "wide leg", material: "down"})),
     {...filtersFromURL("?view=1"), colour: "black", fit: "wide leg", material: "down"});
 });
+
+test("similarCovers 9-band index matches naive scan across random 64-bit hashes, boundary 8/9 and dense clusters", () => {
+  let seed = 0x5eed1234;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const makeHash = () => Array.from({length: 8}, () => Math.floor(rand() * 256).toString(16).padStart(2, "0")).join("");
+  const flipBits = (hex, count) => {
+    let hi = Number.parseInt(hex.slice(0, 8), 16) >>> 0;
+    let lo = Number.parseInt(hex.slice(8), 16) >>> 0;
+    const chosen = new Set();
+    while (chosen.size < count) chosen.add(Math.floor(rand() * 64));
+    for (const bit of chosen) {
+      if (bit < 32) lo = (lo ^ (1 << bit)) >>> 0;
+      else hi = (hi ^ (1 << (bit - 32))) >>> 0;
+    }
+    return hi.toString(16).padStart(8, "0") + lo.toString(16).padStart(8, "0");
+  };
+  const pop = v => {
+    v -= (v >>> 1) & 0x55555555;
+    v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+    return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+  };
+  const naive = (list, src, dismissed = new Set(), limit = 8) => {
+    const ok = h => typeof h === "string" && /^[0-9a-f]{16}$/.test(h) && !/^(0{16}|f{16})$/.test(h);
+    if (!ok(src.cover_hash)) return [];
+    const hi = Number.parseInt(src.cover_hash.slice(0, 8), 16), lo = Number.parseInt(src.cover_hash.slice(8), 16);
+    const out = [];
+    for (const item of list.slice(0, 100000)) {
+      if (item.id === src.id || dismissed.has(item.id) || !ok(item.cover_hash)) continue;
+      const d = pop(hi ^ Number.parseInt(item.cover_hash.slice(0, 8), 16)) +
+        pop(lo ^ Number.parseInt(item.cover_hash.slice(8), 16));
+      if (d <= 8) out.push({album: item, distance: d});
+    }
+    out.sort((a, b) => a.distance - b.distance || a.album.id.localeCompare(b.album.id));
+    return out.slice(0, Math.min(20, Math.max(1, limit)));
+  };
+
+  const source = {id: "src", cover_hash: "a5c3967f12345678"};
+  const list = Array.from({length: 1200}, (_, i) => ({
+    id: `r${i}`,
+    cover_hash: i % 40 === 0 ? "0000000000000000" : i % 40 === 1 ? "ffffffffffffffff"
+      : i % 40 === 2 ? "NOT_HEX" : i % 40 === 3 ? undefined : makeHash(),
+  }));
+  // Inject exact boundary matches 0..10 including a dense cluster of > 200 matches within distance 8.
+  for (let d = 0; d <= 10; d++) {
+    for (let k = 0; k < 3; k++) list.push({id: `b${String(d).padStart(2, "0")}-${k}`, cover_hash: flipBits(source.cover_hash, d)});
+  }
+  for (let i = 0; i < 250; i++) list.push({id: `dense-${String(i).padStart(3, "0")}`, cover_hash: flipBits(source.cover_hash, i % 9)});
+  // Duplicate ID tie-break stability.
+  list.push({id: "dup", cover_hash: flipBits(source.cover_hash, 3)});
+  list.push({id: "dup", cover_hash: flipBits(source.cover_hash, 3)});
+
+  const dismissed = new Set(["b00-0", "b01-1", "dense-000"]);
+  for (const limit of [1, 8, 20, 50]) {
+    assert.deepEqual(similarCovers(list, source, dismissed, limit), naive(list, source, dismissed, limit));
+  }
+  // Exact boundary check: distance 8 matches, distance 9 does not.
+  assert.deepEqual(similarCovers([{id: "d8", cover_hash: flipBits(source.cover_hash, 8)},
+    {id: "d9", cover_hash: flipBits(source.cover_hash, 9)}], source).map(m => [m.album.id, m.distance]), [["d8", 8]]);
+  // Random queries verifying 0 false negatives against naive scan.
+  for (let q = 0; q < 50; q++) {
+    const query = {id: `q${q}`, cover_hash: flipBits(source.cover_hash, q % 10)};
+    assert.deepEqual(similarCovers(list, query, new Set(), 20), naive(list, query, new Set(), 20));
+  }
+  // Mutating array length invalidates the cached WeakMap entry.
+  const grow = [{id: "a", cover_hash: source.cover_hash}];
+  assert.deepEqual(similarCovers(grow, source).map(m => m.album.id), ["a"]);
+  grow.push({id: "b", cover_hash: flipBits(source.cover_hash, 1)});
+  assert.deepEqual(similarCovers(grow, source).map(m => m.album.id), ["a", "b"]);
+});
+
+test("prepareAlbumSearch produces identical output with precomputed itemKeys on NFKC and CJK titles", () => {
+  const {itemKeys} = require("../../viewer/dedup.js");
+  for (const title of ["Classic Hoodie Black", "￥450【标准】Model One 卫衣", "ﬁle e\u0301clair Ⅱ"]) {
+    const links = [{platform: "weidian", url: "https://weidian.com/item.html?itemID=7652831688&spider_token=abc"}];
+    const direct = {id: "10", seller: "s", title, description: title, links};
+    const shared = {id: "10", seller: "s", title, description: title, links};
+    prepareAlbumSearch(direct);
+    prepareAlbumSearch(shared, itemKeys(links));
+    assert.deepEqual(shared, direct);
+  }
+});
+
+test("prepareAlbumSearch stays safe when passed directly to Array.prototype.map", () => {
+  const rows = [
+    { id: "1", seller: "one", title: "Blue shirt", links: [{ url: "https://weidian.com/item.html?itemID=7" }] },
+    { id: "2", seller: "one", title: "Black hoodie", links: [{ url: "https://item.taobao.com/item.htm?id=42" }] },
+  ];
+  rows.map(prepareAlbumSearch);
+  assert.deepEqual(rows.map(r => r.search_keys), [["weidian:7"], ["taobao:42"]]);
+  assert.deepEqual(rows.map(r => r.search_ids), [["1", "7"], ["2", "42"]]);
+});

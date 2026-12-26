@@ -56,10 +56,28 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: npm run typecheck
         if: matrix.os == 'ubuntu-latest'
+      # Configure rust-lld before Swatinem/rust-cache so its key hashes the linker.
+      - name: Configure rust-lld linker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+          lld="$(cygpath -w "$(rustc --print sysroot | tr -d '\r')/lib/rustlib/$host/bin")\\rust-lld.exe"
+          if [[ "$host" == "x86_64-pc-windows-msvc" && -f "$lld" ]]; then
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$lld" >> "$GITHUB_ENV"
+            echo "Using rust-lld at $lld"
+          else
+            echo "Skipping rust-lld for $host; using default linker."
+          fi
       # Only main saves, so pull requests cannot replace the shared entries.
-      # 1 crate on 6 systems stays inside the 10 GB cache limit.
+      # 1 crate plus commit-msg on 6 systems stays inside the 10 GB cache limit.
       - uses: Swatinem/rust-cache@<pin>
         with:
+          workspaces: |
+            .
+            tools/commit-msg
+          cache-bin: ${{ runner.os != 'Windows' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # rust-toolchain.toml pins the compiler and its clippy and rustfmt components.
       - run: cargo fmt --check
@@ -75,7 +93,7 @@ jobs:
       - run: cargo clippy --locked --all-targets --manifest-path tools/commit-msg/Cargo.toml -- -D warnings
         if: *check-hook
       - run: cargo test --locked --manifest-path tools/commit-msg/Cargo.toml
-        if: *check-hook
+        if: matrix.os != 'ubuntu-latest' && matrix.os != 'windows-latest' && (needs.platforms.result != 'success' || needs.platforms.outputs.reuse_hook != 'true')
       # Coverage runs on Linux and Windows, as some code runs on only one of them;
       # Codecov merges the 2 reports. It needs llvm-tools and a prebuilt
       # cargo-llvm-cov, with no fallback to compiling it. Paths are made relative
@@ -92,14 +110,19 @@ jobs:
         shell: bash
         run: |
           cargo llvm-cov --locked --remap-path-prefix --lcov --output-path coverage-rust.lcov
+          cargo llvm-cov --locked --manifest-path tools/commit-msg/Cargo.toml --remap-path-prefix --lcov --output-path coverage-commit-msg.lcov
           if [ "$RUNNER_OS" = Windows ]; then
-            sed -i '/^SF:/s|\\|/|g' coverage-rust.lcov
+            sed -i '/^SF:/s|\\|/|g' coverage-rust.lcov coverage-commit-msg.lcov
           fi
+          sed -i 's|^SF:src/|SF:tools/commit-msg/src/|' coverage-commit-msg.lcov
+          awk '/^SF:/ { seen++; if ($0 !~ /^SF:tools\/commit-msg\/src\//) { print "unexpected: " $0; bad = 1 } } END { exit bad || !seen }' coverage-commit-msg.lcov
       - uses: actions/upload-artifact@<pin>
         if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest')
         with:
           name: ${{ matrix.os == 'ubuntu-latest' && 'coverage-rust' || 'coverage-rust-windows' }}
-          path: coverage-rust.lcov
+          path: |
+            coverage-rust.lcov
+            coverage-commit-msg.lcov
           retention-days: 1
       # Nothing in CI reads target/release/lamp; keep release compilation on main,
       # manual runs and release.yml instead of repeating it on every PR matrix leg.
@@ -161,10 +184,14 @@ jobs:
             fi
           fi
 
+  # Non-required release-architecture legs run on pushes to main and manual runs
+  # (still skipping docs-only pushes when main's parent passed) so routine PRs
+  # save Arm64 and Intel macOS runner time while every main commit is verified
+  # across all 6 release platforms before tagging.
   test-platform:
     needs: platforms
-    if: &test-platforms >-
-      github.event_name != 'schedule' && !cancelled() &&
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
       (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (${{ matrix.os }})
     timeout-minutes: 30
@@ -174,16 +201,55 @@ jobs:
         include:
           - { os: ubuntu-24.04-arm, image: ubuntu-24.04-arm }
           - { os: windows-11-arm, image: windows-11-arm }
-          - { os: macos-latest, image: macos-15 }
           - { os: macos-15-intel, image: macos-15-intel }
     runs-on: ${{ matrix.image }}
     steps: *test-steps
 
+  # The main ruleset requires this exact check name; keep it outside the matrix
+  # so a documentation-only skip still reports test (macos-latest) as skipped.
+  test-macos:
+    needs: platforms
+    if: >-
+      github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
+    name: test (macos-latest)
+    timeout-minutes: 30
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@<pin>
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@<pin>
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: Swatinem/rust-cache@<pin>
+        with:
+          workspaces: |
+            .
+            tools/commit-msg
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked
+      - run: cargo fmt --check --manifest-path tools/commit-msg/Cargo.toml
+        if: *check-hook
+      - run: cargo clippy --locked --all-targets --manifest-path tools/commit-msg/Cargo.toml -- -D warnings
+        if: *check-hook
+      - run: cargo test --locked --manifest-path tools/commit-msg/Cargo.toml
+        if: *check-hook
+      - if: github.event_name != 'pull_request'
+        run: cargo build --locked --release
+
   # Linux releases are statically linked against musl (with mimalloc), so run
-  # the test suite on musl in CI to catch libc differences before a tag.
+  # the test suite on musl on main pushes and manual runs to catch libc
+  # differences before a tag without duplicating work on every PR.
   test-musl:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (ubuntu-musl)
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -239,11 +305,17 @@ jobs:
           path: reports
       - name: Hold line coverage at 100%
         run: |
+          for report in \
+            reports/coverage-rust/coverage-rust.lcov reports/coverage-rust-windows/coverage-rust.lcov \
+            reports/coverage-rust/coverage-commit-msg.lcov reports/coverage-rust-windows/coverage-commit-msg.lcov; do
+            grep -q '^DA:' "$report" || { echo "missing coverage lines in $report"; exit 1; }
+          done
           awk -F'[:,]' '/^SF:/ { file = substr($0, 4) }
             /^DA:/ { key = file ":" $2; if (!(key in count) || $3 > count[key]) count[key] = $3 }
             END { for (key in count) { lines++; if (count[key] == 0) { print key; missed = 1 } }
                   exit missed || !lines }' \
-            reports/coverage-rust/coverage-rust.lcov reports/coverage-rust-windows/coverage-rust.lcov
+            reports/coverage-rust/coverage-rust.lcov reports/coverage-rust-windows/coverage-rust.lcov \
+            reports/coverage-rust/coverage-commit-msg.lcov reports/coverage-rust-windows/coverage-commit-msg.lcov
 
   # The upload runs apart from the tests so the OIDC token is never available
   # while test code runs. A Codecov outage fails only this job.
@@ -270,7 +342,7 @@ jobs:
       - uses: codecov/codecov-action@<pin>
         with:
           use_oidc: true
-          files: reports/coverage-rust/coverage-rust.lcov,reports/coverage-rust-windows/coverage-rust.lcov
+          files: reports/coverage-rust/coverage-rust.lcov,reports/coverage-rust-windows/coverage-rust.lcov,reports/coverage-rust/coverage-commit-msg.lcov,reports/coverage-rust-windows/coverage-commit-msg.lcov
           disable_search: true
           fail_ci_if_error: true
 "#;

@@ -10,6 +10,15 @@ function savedDataError(message) {
   notice.hidden = false;
 }
 const userStore = createUserStore(window, savedDataError);
+// A storage event can arrive while the browser is fetching saved-work.js.
+let savedDataChanged = false;
+function invalidateSavedSnapshot() { savedDataChanged = true; }
+window.addEventListener("storage", invalidateSavedSnapshot);
+function takeSavedSnapshot() {
+  window.removeEventListener("storage", invalidateSavedSnapshot);
+  return savedDataChanged ? null : userStore.snapshot();
+}
+const initialUserData = partitionUserEntries(userStore.snapshot());
 
 /** @type {import("./controller-types.js").ViewerState} */
 const state = {
@@ -17,12 +26,12 @@ const state = {
   albums: [],          // all loaded albums, in shard order
   albumAliases: {},
   filtered: [],
-  favorites: userStore.favorites(),
+  favorites: initialUserData.favorites,
   shortlist: readShortlist(window),
   preferredSellers: new Set(),
-  collections: userStore.section("collection"),
-  tags: userStore.section("tags"),
-  reviews: userStore.section("review"),
+  collections: initialUserData.collections,
+  tags: initialUserData.tags,
+  reviews: initialUserData.reviews,
   loadedSellers: 0,
   pendingShards: [],   // sellers whose shards are not yet fetched
   generatedAt: "",
@@ -429,9 +438,10 @@ async function shardWorker() {
       shard.albums = admitted;
       let annotated = 0;
       for (const album of shard.albums) {
-        album.dup_key = dupKey(album);
+        const keys = itemKeys(album.links || []);
+        album.dup_key = dupKey(album, keys);
         album.kind = kindOf(album.title);
-        prepareAlbumSearch(album);
+        prepareAlbumSearch(album, keys);
         album.published_ms = publishedMs(album);
         // ponytail: yield every 1000 albums; use a time budget if slow devices still stall.
         if (++annotated % 1000 === 0) {
@@ -464,7 +474,9 @@ async function shardWorker() {
 function rebuildAlbums() {
   const loaded = /** @type {import("./controller-types.js").CatalogueIndex} */ (state.index)
     .sellers.flatMap(seller => state.shardAlbums.get(seller.id) || []);
-  const selected = newestListings(loaded, state.preferredSellers);
+  const selected = state.index?.selection_version === 1
+    ? { albums: loaded, aliases: /** @type {Record<string, string>} */ ({}) }
+    : newestListings(loaded, state.preferredSellers);
   state.albums = selected.albums;
   state.albumAliases = inheritableAliases(state.index || {}, state.albums, selected.aliases,
     state.loadedSellers === state.index?.sellers.length && !state.failedShards?.length);
@@ -837,11 +849,29 @@ function favLabel(isFav) {
 function toggleFavorite(albumId, button) {
   const wanted = userStore.get("favorite", albumId) !== true;
   if (!userStore.set("favorite", albumId, wanted)) return;
-  refreshSavedState();
+  if (wanted) state.favorites.add(albumId);
+  else state.favorites.delete(albumId);
+  const label = favLabel(wanted);
   if (button?.isConnected) {
     button.setAttribute("aria-pressed", String(wanted));
-    button.setAttribute("aria-label", favLabel(wanted));
+    if (button.id === "preview-favourite") button.textContent = label;
+    else button.setAttribute("aria-label", label);
   }
+  // Keep any matching card in the viewport window in sync (e.g. toggled from preview).
+  for (const [entryKey, card] of cardCache) {
+    const split = entryKey.indexOf("\u0000");
+    if (split >= 0 && entryKey.slice(split + 1) === albumId) {
+      const cardBtn = card.querySelector(".fav-btn");
+      if (cardBtn && cardBtn !== button) {
+        setIfChanged(cardBtn, "aria-pressed", String(wanted));
+        setIfChanged(cardBtn, "aria-label", label);
+      }
+    }
+  }
+  if (document.getElementById("album-preview").open && typeof updatePreviewFavourite === "function") {
+    updatePreviewFavourite();
+  }
+  if (state.view.filters.favsOnly) applyFilters();
 }
 
 /** @param {boolean} inShortlist */

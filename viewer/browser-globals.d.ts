@@ -14,6 +14,7 @@ declare const ageInDays: typeof import("./age.js").ageInDays;
 declare const DAY_MS: typeof import("./age.js").DAY_MS;
 declare const localDayMs: typeof import("./age.js").localDayMs;
 
+declare const fastNfkc: typeof import("./dedup.js").fastNfkc;
 declare const marketplaceItem: typeof import("./dedup.js").marketplaceItem;
 declare const marketplaceUrl: typeof import("./dedup.js").marketplaceUrl;
 declare const itemKeys: typeof import("./dedup.js").itemKeys;
@@ -80,6 +81,7 @@ declare const displayPrice: typeof import("./prefs.js").displayPrice;
 declare const USER_PREFIX: typeof import("./user-store.js").USER_PREFIX;
 declare const INHERITED_PREFIX: typeof import("./user-store.js").INHERITED_PREFIX;
 declare const createUserStore: typeof import("./user-store.js").createUserStore;
+declare const partitionUserEntries: typeof import("./user-store.js").partitionUserEntries;
 declare const importUserBackup: typeof import("./user-store.js").importUserBackup;
 declare const inheritDuplicateWork: typeof import("./user-store.js").inheritDuplicateWork;
 declare const SHORTLIST_STORAGE_KEY: typeof import("./shortlist.js").SHORTLIST_STORAGE_KEY;
