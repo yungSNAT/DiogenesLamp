@@ -105,11 +105,25 @@ function useFilters(filters) {
   window.scrollTo(0, 0);
   applyFilters();
 }
+// An import sends one storage event per field. Show the first change immediately,
+// then read the latest values once for the rest of the burst, even in a hidden tab.
+let savedEvents = 0;
+function refreshFromStorage() {
+  savedEvents++;
+  if (savedEvents > 1) return;
+  setTimeout(() => {
+    const changedAgain = savedEvents > 1;
+    savedEvents = 0;
+    if (changedAgain) refreshSavedState();
+  }, 16);
+  refreshSavedState();
+}
+
 window.addEventListener("popstate", () => useFilters(filtersFromURL(location.search) || defaultFilters()));
 window.addEventListener("storage", event => {
   const { key: storageKey } = event;
-  if (storageKey === null || storageKey.startsWith(USER_PREFIX) ||
-      storageKey.startsWith(INHERITED_PREFIX)) refreshSavedState();
+  if (storageKey === null) refreshSavedState();
+  else if (storageKey.startsWith(USER_PREFIX) || storageKey.startsWith(INHERITED_PREFIX)) refreshFromStorage();
   if (storageKey === null || storageKey === PREFS_STORAGE_KEY) {
     state.prefs = readPrefs(window);
     showPrefs();

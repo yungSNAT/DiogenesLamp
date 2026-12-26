@@ -320,3 +320,37 @@ test("cross-tab storage events refresh saved state with a single storage scan wh
   h.storageEvent("lamp.user.v1.favorite.300");
   assert.equal(keyCalls, h.window.localStorage.length);
 });
+
+test("cross-tab imports refresh immediately and once more with the latest saved values", () => {
+  const h = harness(); open(h);
+  h.el("preview-notes").value = "Open draft";
+  const other = h.context.createUserStore(h.window);
+  const timers = [];
+  h.context.setTimeout = callback => timers.push(callback);
+  let scans = 0;
+  const load = h.store.load;
+  h.store.load = () => { scans++; return load(); };
+  h.storageEvent("unrelated");
+  assert.equal(timers.length, 0);
+  other.set("favorite", "100", true);
+  h.storageEvent("lamp.user.v1.favorite.100");
+  assert.equal(h.state.favorites.has("100"), true);
+  for (let i = 0; i < 100; i++) {
+    other.set("note", String(i), "Imported");
+    h.storageEvent("lamp.user.v1.note." + i);
+  }
+  other.setInherited("favorite", "300", true);
+  h.storageEvent("lamp.inherited.v1.favorite.300");
+  h.store.set("favorite", "100", false);
+  assert.equal(scans, 1);
+  assert.equal(timers.length, 1);
+  timers.shift()();
+  assert.equal(scans, 2);
+  assert.deepEqual([...h.state.favorites], ["300"]);
+  assert.equal(h.el("preview-notes").value, "Open draft");
+  other.set("favorite", "300", false);
+  h.storageEvent("lamp.user.v1.favorite.300");
+  assert.equal(h.state.favorites.size, 0);
+  timers.shift()();
+  assert.equal(scans, 3);
+});
