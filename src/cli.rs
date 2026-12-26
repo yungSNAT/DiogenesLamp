@@ -80,15 +80,7 @@ fn export_format(text: &str) -> Result<String, String> {
 
 /// A calendar date as YYYY-MM-DD.
 fn day(text: &str) -> Result<String, String> {
-    let shape = text.len() == 10
-        && text.bytes().enumerate().all(|(i, b)| {
-            if i == 4 || i == 7 {
-                b == b'-'
-            } else {
-                b.is_ascii_digit()
-            }
-        });
-    if !shape || crate::isodate::parse_date(text).is_none() {
+    if !crate::isodate::is_ymd_shape(text) || crate::isodate::parse_date(text).is_none() {
         return Err("must be a date as YYYY-MM-DD".into());
     }
     Ok(text.into())

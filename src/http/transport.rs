@@ -5,8 +5,6 @@
 
 use super::*;
 
-// --- The real transport: pinned connections over rustls. ---
-
 #[derive(Debug)]
 struct PinnedResolver {
     addr: std::net::SocketAddr,
