@@ -174,10 +174,14 @@ jobs:
             fi
           fi
 
+  # Non-required release-architecture legs run on pushes to main and manual runs
+  # (still skipping docs-only pushes when main's parent passed) so routine PRs
+  # save Arm64 and Intel macOS runner time while every main commit is verified
+  # across all 6 release platforms before tagging.
   test-platform:
     needs: platforms
-    if: &test-platforms >-
-      github.event_name != 'schedule' && !cancelled() &&
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
       (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (${{ matrix.os }})
     timeout-minutes: 30
@@ -195,7 +199,9 @@ jobs:
   # so a documentation-only skip still reports test (macos-latest) as skipped.
   test-macos:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (macos-latest)
     timeout-minutes: 30
     runs-on: macos-15
@@ -227,10 +233,13 @@ jobs:
         run: cargo build --locked --release
 
   # Linux releases are statically linked against musl (with mimalloc), so run
-  # the test suite on musl in CI to catch libc differences before a tag.
+  # the test suite on musl on main pushes and manual runs to catch libc
+  # differences before a tag without duplicating work on every PR.
   test-musl:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (ubuntu-musl)
     timeout-minutes: 30
     runs-on: ubuntu-24.04
