@@ -7,7 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
-const {dupKey, registerTitleKeys, newestListings} = require("../../viewer/dedup.js");
+const {itemKeys, dupKey, registerTitleKeys, newestListings} = require("../../viewer/dedup.js");
 const {markNew} = require("../../viewer/catalogue.js");
 const {kindOf} = require("../../viewer/kinds.js");
 const {prepareAlbumSearch, admittedCatalogueShard, inheritableAliases, unselectedShardAlbums, listingCopies} =
@@ -67,12 +67,12 @@ test("indexed shards publish only selected records and report missing selections
     titleKeyCounts: new Map(), bannedKeys: new Set(), categories: new Set(),
     shardAlbums: new Map(), unselectedAlbums: new Map(), failedShards: [], loadedSellers: 0};
   const prepared = [];
-  const worker = new Function("state", "els", "fetch", "admittedCatalogueShard", "unselectedShardAlbums", "dupKey", "kindOf",
+  const worker = new Function("state", "els", "fetch", "admittedCatalogueShard", "unselectedShardAlbums", "itemKeys", "dupKey", "kindOf",
     "prepareAlbumSearch", "publishedMs", "markNew", "registerTitleKeys", "scheduleRefresh", "console",
     lift("nextShard") + lift("shardWorker") + "\nreturn shardWorker;"
   )(state, {seller: {value: ""}}, async url => ({ok: true,
     json: async () => ({albums: url.includes("missing") ? [] : [record("100"), record("200")]})}),
-    admittedCatalogueShard, unselectedShardAlbums, dupKey, kindOf, a => {prepared.push(a.id); prepareAlbumSearch(a);},
+    admittedCatalogueShard, unselectedShardAlbums, itemKeys, dupKey, kindOf, a => {prepared.push(a.id); prepareAlbumSearch(a);},
     publishedMs, markNew, registerTitleKeys, () => {}, {warn() {}});
   await worker();
   assert.deepEqual(prepared, ["200"]);
@@ -202,14 +202,14 @@ test("large shards yield to input before publishing, then honour seller priority
   const els = {seller: {value: ""}};
   const requests = [];
   let prepared = 0, checkpoint, publishedAtInput, refreshes = 0;
-  const worker = new Function("state", "els", "fetch", "admittedCatalogueShard", "unselectedShardAlbums", "dupKey", "kindOf",
+  const worker = new Function("state", "els", "fetch", "admittedCatalogueShard", "unselectedShardAlbums", "itemKeys", "dupKey", "kindOf",
     "prepareAlbumSearch", "publishedMs", "markNew", "registerTitleKeys", "scheduleRefresh",
     lift("nextShard") + lift("shardWorker") + "\nreturn shardWorker;"
   )(state, els, async url => {
     const id = /catalog\/(.+)\.json$/.exec(url)[1];
     requests.push(id);
     return {ok: true, json: async () => shards.get(id)};
-  }, admittedCatalogueShard, unselectedShardAlbums, dupKey, kindOf, album => {
+  }, admittedCatalogueShard, unselectedShardAlbums, itemKeys, dupKey, kindOf, album => {
     prepared += 1;
     prepareAlbumSearch(album);
   }, publishedMs, markNew, registerTitleKeys, () => { refreshes += 1; });
