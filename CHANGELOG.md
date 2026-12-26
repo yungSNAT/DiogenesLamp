@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+- Importing a backup in one tab now groups the updates shown in other open tabs. Single changes still appear immediately.
 - The viewer now loads saved state from a single `localStorage` scan at startup (and 1 scan per refresh instead of 2), updates favourite toggles in place unless the favourites filter is active, indexes `similarCovers()` with a 9-band Hamming lookup, shares parsed item keys with ASCII and standard HTTPS fast paths during shard annotation, and caches date and ID keys in `newestListings()`.
+- Removed an internal design comment from `viewer/index.html` and deduplicated the Unix process-group interrupt tests in `src/cli.rs`.
+
+## 0.1.7 (2026-12-25)
+
 - `lamp scrape` now treats HTTP 567 responses as immediate non-retryable blocks (counting towards the 3-block abort and thumbnail disable limits) and aborts a seller after 10 consecutive album fetch failures without confirming missing albums as gone on a short listing.
 - `lamp serve` and `lamp demo` now reject `/data/` paths containing backslashes, colons, leading slashes after `/data/`, null bytes or escaping parent segments before path resolution, refuse cross-site `/data/` requests, cache catalogue shard ETags by file path, size and modification time, and stream shard responses in chunks instead of loading entire files into memory.
 - `lamp scrape --rps` now requires at least `1e-9` requests per second, and `RateLimiter` and `SystemClock::sleep` clamp extreme intervals to finite durations.
+- Removed the duplicate `pytables::LETTER_OR_NUMBER` Unicode table (identical to `pytables::ALNUM`) and pointed `pystr::is_letter_or_number` at `pytables::ALNUM`.
+- Deduplicated the Unix `Ctrl+C` and `SIGTERM` scrape-stop tests in `tests/cli.rs` through a shared helper.
 
 ## 0.1.6 (2026-12-22)
 

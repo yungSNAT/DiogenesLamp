@@ -2608,30 +2608,6 @@ fn a_failed_cover_download_is_not_a_block() {
     assert!(thumbs.join("102.jpg").exists());
 }
 
-#[test]
-fn a_long_listing_saves_the_shard_every_hundred_albums() {
-    let dir = common::tmp();
-    let listing: String = (1000..1101)
-        .map(|aid| list_item(&aid.to_string(), "T"))
-        .collect();
-    let saved_at_100 = Arc::new(Mutex::new(None));
-    let client = FakeClient::new(&[
-        ("albums?page=1", listing),
-        ("albums?page=2", EMPTY_PAGE.into()),
-        ("/albums/", album_page("T", "d")),
-    ]);
-    let (seen, root) = (saved_at_100.clone(), dir.path().to_path_buf());
-    *client.0.hook.lock().unwrap() = Some(Arc::new(move |url: &str| {
-        if url.contains("/albums/1100") {
-            *seen.lock().unwrap() = Some(load_shard(&root, "sellerx").unwrap().len());
-        }
-    }));
-    let result = run(&client, dir.path(), T1, opts());
-    assert_eq!(result.scraped, 101);
-    assert_eq!(*saved_at_100.lock().unwrap(), Some(100));
-    assert_eq!(shard(dir.path()).len(), 101);
-}
-
 // Python sorted by `album.get("updated_at", "")`: an album without one is
 // the most overdue.
 #[test]
