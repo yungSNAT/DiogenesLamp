@@ -380,7 +380,7 @@ jobs:
       attestations: write # Record provenance and SBOM attestations for release assets.
       contents: write # Create the draft release, upload assets and publish it.
       id-token: write # Obtain the OIDC identity required to sign attestations.
-    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@20253333217c4307e6a2d64f265a69a3627b3d30 # canaries.json current pin
+    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@434f8fa18424aec114b7526a7e48ae410af82410 # release-policy v0.20.0 binary
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' }}
       artifact-stem: diogenes-lamp
@@ -476,7 +476,7 @@ profile = "minimal"
 "#;
 
 /// Pin the reviewed attribution workflow without duplicating its script.
-const ATTRIBUTION_SHA256: &str = "744eae4e533e209bef890fb253491a7a5fe540fb1cf97a47d9b7dac0455d335b";
+const ATTRIBUTION_SHA256: &str = "e5369c97778c0b94fcba57429761d9839b31e0ac7cd9809c5e88bb1256d6064f";
 
 fn read(relative: &str) -> String {
     common::read(&common::root().join(relative))
