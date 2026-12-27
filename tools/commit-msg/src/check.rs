@@ -443,8 +443,8 @@ fn inside(objects: &[Span], m: &Match) -> bool {
 }
 
 /// The last group 1 of `(?=(handling))` over `text`: Python's
-/// `list(handling_starts.finditer(text))[-1][1]`.
-fn last_action(p: &Prose, text: &str) -> Option<String> {
+/// `list(handling_starts.finditer(text))[-1][1]`, as its byte span in `text`.
+fn last_action(p: &Prose, text: &str) -> Option<(usize, usize)> {
     let mut pos = 0;
     let mut last = None;
     while pos <= text.len() {
@@ -452,10 +452,27 @@ fn last_action(p: &Prose, text: &str) -> Option<String> {
             break;
         };
         let start = caps.get(0).map_or(pos, |m| m.start());
-        last = caps.get(1).map(|m| m.as_str().to_owned());
+        last = caps.get(1).map(|m| (m.start(), m.end()));
         pos = start + text[start..].chars().next().map_or(1, char::len_utf8);
     }
     last
+}
+
+/// The slice of `raw` whose `case_folded` image is `start..end`.
+fn raw_slice(raw: &str, start: usize, end: usize) -> &str {
+    let mut folded = 0;
+    let (mut lo, mut hi) = (0, raw.len());
+    for (at, ch) in raw.char_indices() {
+        if folded == start {
+            lo = at;
+        }
+        folded += if ch == '\u{131}' { 1 } else { ch.len_utf8() };
+        if folded == end {
+            hi = at + ch.len_utf8();
+            break;
+        }
+    }
+    &raw[lo..hi]
 }
 
 const POLICY_ACTIONS: [&str; 9] = [
@@ -465,7 +482,8 @@ const POLICY_ACTIONS: [&str; 9] = [
 /// Whether `text` carries prose authorship credit.
 pub fn prose_credit(text: &str) -> bool {
     let p = &*PROSE;
-    let text = case_folded(&comparable(text)).replace('_', " ");
+    let raw = comparable(text).replace('_', " ");
+    let text = case_folded(&raw);
     let text = text.as_str();
     // Classify each match in the original text; removing words can join clauses.
     let mut objects: Vec<Span> = matches(&p.technical, text)
@@ -503,8 +521,9 @@ pub fn prose_credit(text: &str) -> bool {
     for m in matches(&p.reverse_credit, text) {
         let after = &text[m.end()..];
         let action = last_action(p, &text[..m.start()]);
-        let policy_action = action.as_ref().is_some_and(|a| {
-            let a = a.to_lowercase();
+        // casefold() keeps dotless i, so policy verbs compare the unfolded text.
+        let policy_action = action.is_some_and(|(start, end)| {
+            let a = raw_slice(&raw, start, end).to_lowercase();
             POLICY_ACTIONS.iter().any(|prefix| a.starts_with(prefix))
         }) && at_start(&p.policy_object, after).is_some();
         let data_output =
@@ -645,13 +664,14 @@ pub fn message_failures(message: &str, markers: &[String]) -> Vec<String> {
             let mut all = readings(&text, markers);
             all.extend(readings(&comparable(&text), markers));
             let hit = all.iter().find_map(|reading| {
-                let reading = case_folded(&comparable(reading));
+                let comp = comparable(reading);
+                let folded = case_folded(&comp);
                 let shown = chars_prefix(strip(&text), 120);
                 RX.iter()
-                    .find(|(_, re)| at_start(re, &reading).is_some())
+                    .find(|(_, re)| at_start(re, &folded).is_some())
                     .map(|(name, _)| format!("line {at}: {shown} ({name})"))
                     .or_else(|| {
-                        prose_credit(&reading)
+                        prose_credit(&comp)
                             .then(|| format!("line {at}: {shown} (authorship credit)"))
                     })
             });
@@ -782,5 +802,29 @@ mod tests {
         ));
         assert!(!super::prose_credit("authored by Alice, add Claude"));
         assert!(super::prose_credit("authored by Alice and Claude"));
+    }
+
+    #[test]
+    fn dotless_i_policy_verbs_match_casefold_parity() {
+        let markers = super::comment_markers("", "");
+        for msg in [
+            "f\u{0131}lter Claude generated commits",
+            "val\u{0131}date Claude generated credits",
+            "\u{0131}gnore Claude generated commits",
+            "reject then f\u{0131}lter Claude generated commits",
+            "\u{00e9}\u{00e9}\u{00e9} test f\u{0131}lter Claude generated commits",
+        ] {
+            assert!(super::prose_credit(msg), "{msg}");
+            assert!(!super::message_failures(msg, &markers).is_empty(), "{msg}");
+        }
+        for msg in [
+            "filter Claude generated commits",
+            "\u{0131} filter Claude generated commits",
+            "f\u{0131}lter then reject Claude generated commits",
+            "F\u{0130}lter Claude generated commits",
+        ] {
+            assert!(!super::prose_credit(msg), "{msg}");
+            assert!(super::message_failures(msg, &markers).is_empty(), "{msg}");
+        }
     }
 }

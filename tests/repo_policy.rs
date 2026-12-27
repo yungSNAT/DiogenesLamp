@@ -56,10 +56,28 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: npm run typecheck
         if: matrix.os == 'ubuntu-latest'
+      # Configure rust-lld before Swatinem/rust-cache so its key hashes the linker.
+      - name: Configure rust-lld linker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+          lld="$(cygpath -w "$(rustc --print sysroot | tr -d '\r')/lib/rustlib/$host/bin")\\rust-lld.exe"
+          if [[ "$host" == "x86_64-pc-windows-msvc" && -f "$lld" ]]; then
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$lld" >> "$GITHUB_ENV"
+            echo "Using rust-lld at $lld"
+          else
+            echo "Skipping rust-lld for $host; using default linker."
+          fi
       # Only main saves, so pull requests cannot replace the shared entries.
-      # 1 crate on 6 systems stays inside the 10 GB cache limit.
+      # 1 crate plus commit-msg on 6 systems stays inside the 10 GB cache limit.
       - uses: Swatinem/rust-cache@<pin>
         with:
+          workspaces: |
+            .
+            tools/commit-msg
+          cache-bin: ${{ runner.os != 'Windows' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # rust-toolchain.toml pins the compiler and its clippy and rustfmt components.
       - run: cargo fmt --check
@@ -166,10 +184,14 @@ jobs:
             fi
           fi
 
+  # Non-required release-architecture legs run on pushes to main and manual runs
+  # (still skipping docs-only pushes when main's parent passed) so routine PRs
+  # save Arm64 and Intel macOS runner time while every main commit is verified
+  # across all 6 release platforms before tagging.
   test-platform:
     needs: platforms
-    if: &test-platforms >-
-      github.event_name != 'schedule' && !cancelled() &&
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
       (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (${{ matrix.os }})
     timeout-minutes: 30
@@ -187,7 +209,9 @@ jobs:
   # so a documentation-only skip still reports test (macos-latest) as skipped.
   test-macos:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (macos-latest)
     timeout-minutes: 30
     runs-on: macos-15
@@ -201,6 +225,9 @@ jobs:
           package-manager-cache: false
       - uses: Swatinem/rust-cache@<pin>
         with:
+          workspaces: |
+            .
+            tools/commit-msg
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -216,10 +243,13 @@ jobs:
         run: cargo build --locked --release
 
   # Linux releases are statically linked against musl (with mimalloc), so run
-  # the test suite on musl in CI to catch libc differences before a tag.
+  # the test suite on musl on main pushes and manual runs to catch libc
+  # differences before a tag without duplicating work on every PR.
   test-musl:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (ubuntu-musl)
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -350,7 +380,7 @@ jobs:
       attestations: write # Record provenance and SBOM attestations for release assets.
       contents: write # Create the draft release, upload assets and publish it.
       id-token: write # Obtain the OIDC identity required to sign attestations.
-    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@20253333217c4307e6a2d64f265a69a3627b3d30 # canaries.json current pin
+    uses: ryanduguid/release-policy/.github/workflows/release-binary.yml@434f8fa18424aec114b7526a7e48ae410af82410 # release-policy v0.20.0 binary
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' }}
       artifact-stem: diogenes-lamp
@@ -446,7 +476,7 @@ profile = "minimal"
 "#;
 
 /// Pin the reviewed attribution workflow without duplicating its script.
-const ATTRIBUTION_SHA256: &str = "744eae4e533e209bef890fb253491a7a5fe540fb1cf97a47d9b7dac0455d335b";
+const ATTRIBUTION_SHA256: &str = "e5369c97778c0b94fcba57429761d9839b31e0ac7cd9809c5e88bb1256d6064f";
 
 fn read(relative: &str) -> String {
     common::read(&common::root().join(relative))

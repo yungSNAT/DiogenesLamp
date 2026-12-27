@@ -46,10 +46,28 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: npm run typecheck
         if: matrix.os == 'ubuntu-latest'
+      # Configure rust-lld before Swatinem/rust-cache so its key hashes the linker.
+      - name: Configure rust-lld linker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+          lld="$(cygpath -w "$(rustc --print sysroot | tr -d '\r')/lib/rustlib/$host/bin")\\rust-lld.exe"
+          if [[ "$host" == "x86_64-pc-windows-msvc" && -f "$lld" ]]; then
+            echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$lld" >> "$GITHUB_ENV"
+            echo "Using rust-lld at $lld"
+          else
+            echo "Skipping rust-lld for $host; using default linker."
+          fi
       # Only main saves, so pull requests cannot replace the shared entries.
-      # 1 crate on 6 systems stays inside the 10 GB cache limit.
+      # 1 crate plus commit-msg on 6 systems stays inside the 10 GB cache limit.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          workspaces: |
+            .
+            tools/commit-msg
+          cache-bin: ${{ runner.os != 'Windows' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # rust-toolchain.toml pins the compiler and its clippy and rustfmt components.
       - run: cargo fmt --check
@@ -72,7 +90,7 @@ jobs:
       # (and forward-slashed on Windows) so the 2 reports name files alike.
       - run: rustup component add llvm-tools
         if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest')
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest')
         with:
           tool: cargo-llvm-cov@0.9.4
@@ -156,10 +174,14 @@ jobs:
             fi
           fi
 
+  # Non-required release-architecture legs run on pushes to main and manual runs
+  # (still skipping docs-only pushes when main's parent passed) so routine PRs
+  # save Arm64 and Intel macOS runner time while every main commit is verified
+  # across all 6 release platforms before tagging.
   test-platform:
     needs: platforms
-    if: &test-platforms >-
-      github.event_name != 'schedule' && !cancelled() &&
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
       (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (${{ matrix.os }})
     timeout-minutes: 30
@@ -177,7 +199,9 @@ jobs:
   # so a documentation-only skip still reports test (macos-latest) as skipped.
   test-macos:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (macos-latest)
     timeout-minutes: 30
     runs-on: macos-15
@@ -191,6 +215,9 @@ jobs:
           package-manager-cache: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          workspaces: |
+            .
+            tools/commit-msg
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -206,10 +233,13 @@ jobs:
         run: cargo build --locked --release
 
   # Linux releases are statically linked against musl (with mimalloc), so run
-  # the test suite on musl in CI to catch libc differences before a tag.
+  # the test suite on musl on main pushes and manual runs to catch libc
+  # differences before a tag without duplicating work on every PR.
   test-musl:
     needs: platforms
-    if: *test-platforms
+    if: >-
+      github.event_name != 'pull_request' && github.event_name != 'schedule' && !cancelled() &&
+      (needs.platforms.result != 'success' || needs.platforms.outputs.reuse != 'true')
     name: test (ubuntu-musl)
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -240,7 +270,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-audit@0.23.0
           fallback: none
@@ -299,7 +329,7 @@ jobs:
         with:
           pattern: coverage-rust*
           path: reports
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           files: reports/coverage-rust/coverage-rust.lcov,reports/coverage-rust-windows/coverage-rust.lcov,reports/coverage-rust/coverage-commit-msg.lcov,reports/coverage-rust-windows/coverage-commit-msg.lcov
