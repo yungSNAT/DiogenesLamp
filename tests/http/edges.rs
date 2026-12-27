@@ -80,6 +80,11 @@ fn ipv6_answers_wrapping_ipv4_are_judged_by_the_ipv4_address() {
         "64:ff9b::a00:1",
         "2001::1",
         "64:ff9b:1::1",
+        // Outside 2000::/3, the only global unicast space: a site-local
+        // address, an IPv4-compatible one and a multicast group.
+        "fec0::1",
+        "::808:808",
+        "ff0e::1",
     ] {
         assert_eq!(
             check(answer).unwrap_err(),

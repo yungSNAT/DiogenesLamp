@@ -47,7 +47,7 @@ fn snapshot_names_carry_the_utc_time() {
     let archive = snapshot(dir.path()).unwrap();
     let after = utc_stamp();
     let name = archive.file_name().unwrap().to_str().unwrap();
-    let shape = regex::Regex::new(r"^\d{8}T\d{6}-[0-9a-f]{8}\.zip$").unwrap();
+    let shape = regex::Regex::new(r"^\d{8}T\d{6}-[a-z0-9_]{8}\.zip$").unwrap();
     assert!(shape.is_match(name), "{name}");
     let stamp = &name[..15];
     assert!(
