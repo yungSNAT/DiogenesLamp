@@ -106,7 +106,7 @@ function compileCatalogueSearch(query) {
 /** @param {unknown} value */
 function csvCell(value) {
   let text = String(value ?? "");
-  if (/^[\s]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+  if (/^[\s]*[=+@\uFF1D\uFF0B\uFF20\uFF0D-]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
