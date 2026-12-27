@@ -125,8 +125,20 @@ fn slice(s: &str, start: usize, end: usize) -> String {
         .collect()
 }
 
+pub(crate) fn is_ymd_shape(text: &str) -> bool {
+    text.len() == 10
+        && text.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+}
+
+/// `date.fromisoformat(s)`.
 /// `_parse_isoformat_date` on a 7, 8 or 10 character string.
-fn parse_date_part(s: &str) -> Option<Date> {
+pub fn parse_date(s: &str) -> Option<Date> {
     let len = s.chars().count();
     if !matches!(len, 7 | 8 | 10) {
         return None;
@@ -159,11 +171,6 @@ fn parse_date_part(s: &str) -> Option<Date> {
         return None;
     }
     Date::from_ymd(year, month, digits(&day_text)?)
-}
-
-/// `date.fromisoformat(s)`.
-pub fn parse_date(s: &str) -> Option<Date> {
-    parse_date_part(s)
 }
 
 fn parse_hh_mm_ss_ff(t: &str) -> Option<[i64; 4]> {
@@ -254,7 +261,7 @@ pub fn parse_datetime(s: &str) -> Option<(i64, Option<i64>)> {
     }
     let sep = separator_location(&chars)?;
     let date_text: String = chars[..sep.min(chars.len())].iter().collect();
-    let date = parse_date_part(&date_text)?;
+    let date = parse_date(&date_text)?;
     let time_text: String = chars
         .get(sep + 1..)
         .map(|c| c.iter().collect())

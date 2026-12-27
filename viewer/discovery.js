@@ -8,17 +8,17 @@
  * links?: import("./dedup.js").PurchaseLink[], search_ids?: string[],
  * search_keys?: string[], gloss?: readonly string[], traits?: readonly string[]}} SearchAlbum */
 const SEARCH_DEDUP = typeof module !== "undefined" ? require("./dedup.js")
-  : { itemKeys, marketplaceItem, SHORTLINK_HOSTS };
+  : { fastNfkc, itemKeys, marketplaceItem, SHORTLINK_HOSTS };
 const SEARCH_AGENTS = typeof module !== "undefined" ? require("./agents.js")
   : { unwrapAgentLink, agentLink, agentFor };
 const SEARCH_WORDS = typeof module !== "undefined" ? require("./kinds.js") : { searchTerms, readWords };
 
-/** @param {SearchAlbum} album */
-function prepareAlbumSearch(album) {
-  const keys = [...SEARCH_DEDUP.itemKeys(album.links || [])];
-  album.title_lc = (album.title || "").normalize("NFKC").toLowerCase();
+/** @param {SearchAlbum} album @param {Set<string>} [precomputedKeys] */
+function prepareAlbumSearch(album, precomputedKeys) {
+  const keys = precomputedKeys instanceof Set ? [...precomputedKeys] : [...SEARCH_DEDUP.itemKeys(album.links || [])];
+  album.title_lc = SEARCH_DEDUP.fastNfkc(album.title || "").toLowerCase();
   ({ gloss: album.gloss, traits: album.traits } = SEARCH_WORDS.readWords(album.title_lc));
-  album.description_lc = (album.description || "").normalize("NFKC").toLowerCase();
+  album.description_lc = SEARCH_DEDUP.fastNfkc(album.description || "").toLowerCase();
   album.search_keys = keys;
   album.search_ids = [album.id, ...keys.filter(key => !key.startsWith("url:"))
     .map(key => key.slice(key.indexOf(":") + 1))];
@@ -60,7 +60,7 @@ function pastedUrl(text) {
 
 /** @param {string} query */
 function compileCatalogueSearch(query) {
-  const text = query.trim().normalize("NFKC");
+  const text = SEARCH_DEDUP.fastNfkc(query.trim());
   let exactId = /^\d+$/.test(text) ? text : "";
   let exactKey = "";
   let isUrl = false;
@@ -89,12 +89,12 @@ function compileCatalogueSearch(query) {
     if (exactId && (album.search_ids || [album.id]).includes(exactId)) return "Exact item ID";
     if (exactId && !numberIsCode) return null;
     if (isUrl) return null;
-    const title = album.title_lc || (album.title || "").normalize("NFKC").toLowerCase();
-    const seller = (album.seller || "").normalize("NFKC").toLowerCase();
+    const title = album.title_lc || SEARCH_DEDUP.fastNfkc(album.title || "").toLowerCase();
+    const seller = SEARCH_DEDUP.fastNfkc(album.seller || "").toLowerCase();
     const gloss = album.gloss ?? SEARCH_WORDS.readWords(title).gloss;
     if (hasEveryTerm(title, gloss)) return "Title";
     if (hasEveryTerm(title + " " + seller, gloss)) return "Title or seller";
-    const description = album.description_lc ?? (album.description || "").normalize("NFKC").toLowerCase();
+    const description = album.description_lc ?? SEARCH_DEDUP.fastNfkc(album.description || "").toLowerCase();
     if (description && hasEveryTerm(title + "\n" + description, gloss)) return "Description";
     return null;
   }
@@ -236,33 +236,143 @@ function bitCount(value) {
   return (((value + (value >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
 }
 
+const VALID_HASH_RE = /^[0-9a-f]{16}$/;
+const UNIFORM_HASH_RE = /^(0{16}|f{16})$/;
+const COVER_SCAN_LIMIT = 100000;
+const COVER_MAX_DISTANCE = 8;
+
+/** @param {string | undefined} h */
+const isValidCoverHash = h =>
+  typeof h === "string" && VALID_HASH_RE.test(h) && !UNIFORM_HASH_RE.test(h);
+
+/**
+ * Partition all 64 bits of (hi, lo) into 9 disjoint bands (8x7-bit + 1x8-bit).
+ * By the pigeonhole principle, any pair with Hamming distance <= 8 must agree
+ * on at least one band (0 false negatives).
+ * @param {number} hi @param {number} lo @param {number[]} out
+ */
+function hashBands(hi, lo, out) {
+  out[0] = lo & 0x7f;
+  out[1] = (lo >>> 7) & 0x7f;
+  out[2] = (lo >>> 14) & 0x7f;
+  out[3] = (lo >>> 21) & 0x7f;
+  out[4] = ((lo >>> 28) | ((hi & 0x7) << 4)) & 0x7f;
+  out[5] = (hi >>> 3) & 0x7f;
+  out[6] = (hi >>> 10) & 0x7f;
+  out[7] = (hi >>> 17) & 0x7f;
+  out[8] = (hi >>> 24) & 0xff;
+}
+
+/**
+ * @typedef {{
+ *   length: number,
+ *   his: Uint32Array,
+ *   los: Uint32Array,
+ *   bands: Map<number, number[]>[],
+ *   seen: Uint32Array,
+ *   stamp: number,
+ * }} CoverIndex
+ */
+/** @type {WeakMap<readonly unknown[], CoverIndex>} */
+const coverIndexCache = new WeakMap();
+
+/**
+ * @template {{id: string, cover_hash?: string}} T
+ * @param {T[]} albums
+ * @returns {CoverIndex}
+ */
+function getCoverIndex(albums) {
+  const len = Math.min(albums.length, COVER_SCAN_LIMIT);
+  const cached = coverIndexCache.get(albums);
+  if (cached && cached.length === len) return cached;
+  const his = new Uint32Array(len);
+  const los = new Uint32Array(len);
+  /** @type {Map<number, number[]>[]} */
+  const bands = Array.from({ length: 9 }, () => new Map());
+  const keys = new Array(9);
+  for (let i = 0; i < len; i++) {
+    const h = albums[i].cover_hash;
+    if (!isValidCoverHash(h)) continue;
+    const hash = /** @type {string} */ (h);
+    const hi = Number.parseInt(hash.slice(0, 8), 16) >>> 0;
+    const lo = Number.parseInt(hash.slice(8), 16) >>> 0;
+    his[i] = hi;
+    los[i] = lo;
+    hashBands(hi, lo, keys);
+    for (let b = 0; b < 9; b++) {
+      const map = bands[b];
+      const key = keys[b];
+      const bucket = map.get(key);
+      if (bucket) bucket.push(i);
+      else map.set(key, [i]);
+    }
+  }
+  const index = { length: len, his, los, bands, seen: new Uint32Array(len), stamp: 0 };
+  coverIndexCache.set(albums, index);
+  return index;
+}
+
 /**
  * Opt-in visual suggestions only. A dHash measures layout, not product identity.
- * ponytail: a bounded linear scan is sufficient for one preview at a time;
- * use an indexed search only if measured catalogue sizes exceed this ceiling.
  * @template {{id: string, cover_hash?: string}} T
  * @param {T[]} albums @param {T} source
  * @param {Set<string>} [dismissed] @param {number} [limit]
  */
 function similarCovers(albums, source, dismissed = new Set(), limit = 8) {
-  const valid = /** @param {string | undefined} h */ h =>
-    typeof h === "string" && /^[0-9a-f]{16}$/.test(h) && !/^(0{16}|f{16})$/.test(h);
-  if (!valid(source.cover_hash)) return [];
+  if (!isValidCoverHash(source.cover_hash)) return [];
   const hash = source.cover_hash || "";
-  const hi = Number.parseInt(hash.slice(0, 8), 16), lo = Number.parseInt(hash.slice(8), 16);
-  /** @type {{album: T, distance: number}[]} */
-  const matches = [];
+  const hi = Number.parseInt(hash.slice(0, 8), 16) >>> 0;
+  const lo = Number.parseInt(hash.slice(8), 16) >>> 0;
   const cap = Math.min(20, Math.max(1, limit));
-  for (const album of albums.slice(0, 100000)) {
-    if (album.id === source.id || dismissed.has(album.id) || !valid(album.cover_hash)) continue;
-    const other = album.cover_hash || "";
-    const distance = bitCount(hi ^ Number.parseInt(other.slice(0, 8), 16)) + bitCount(lo ^ Number.parseInt(other.slice(8), 16));
-    if (distance > 8) continue;
-    matches.push({album, distance});
-    matches.sort((a, b) => a.distance - b.distance || a.album.id.localeCompare(b.album.id));
-    if (matches.length > cap) matches.pop();
+  const index = getCoverIndex(albums);
+  if (index.stamp === 0xffffffff) {
+    index.seen.fill(0);
+    index.stamp = 0;
   }
-  return matches;
+  const stamp = ++index.stamp;
+  const { his, los, bands, seen } = index;
+  const keys = new Array(9);
+  hashBands(hi, lo, keys);
+  /** @type {{album: T, distance: number, idx: number}[]} */
+  const matches = [];
+  let worstDist = COVER_MAX_DISTANCE;
+  for (let b = 0; b < 9; b++) {
+    const bucket = bands[b].get(keys[b]);
+    if (!bucket) continue;
+    for (let j = 0; j < bucket.length; j++) {
+      const idx = bucket[j];
+      if (seen[idx] === stamp) continue;
+      seen[idx] = stamp;
+      const dh = bitCount(hi ^ his[idx]);
+      if (dh > worstDist) continue;
+      const distance = dh + bitCount(lo ^ los[idx]);
+      if (distance > worstDist) continue;
+      const album = albums[idx];
+      if (album.id === source.id || dismissed.has(album.id)) continue;
+      if (matches.length === cap) {
+        const worst = matches[cap - 1];
+        if (distance === worst.distance) {
+          const cmp = album.id.localeCompare(worst.album.id);
+          if (cmp > 0 || (cmp === 0 && idx > worst.idx)) continue;
+        }
+      }
+      let pos = matches.length;
+      while (pos > 0) {
+        const prev = matches[pos - 1];
+        if (distance > prev.distance) break;
+        if (distance === prev.distance) {
+          const cmp = album.id.localeCompare(prev.album.id);
+          if (cmp > 0 || (cmp === 0 && idx > prev.idx)) break;
+        }
+        pos--;
+      }
+      if (matches.length < cap) matches.push({ album, distance, idx });
+      for (let k = matches.length - 1; k > pos; k--) matches[k] = matches[k - 1];
+      matches[pos] = { album, distance, idx };
+      if (matches.length === cap) worstDist = matches[cap - 1].distance;
+    }
+  }
+  return matches.map(({ album, distance }) => ({ album, distance }));
 }
 
 /** @param {unknown} raw */

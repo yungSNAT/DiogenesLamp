@@ -165,6 +165,9 @@ function createUserStore(host, onError = () => {}) {
       storage.setItem("lamp.user-migrated.v1", "1");
     } catch (error) { fail(error); }
   }
+  function snapshot() {
+    return effectiveEntries();
+  }
   function favorites() {
     return new Set(load().filter(entry => entry.kind === "favorite" && entry.value === true)
       .map(entry => entry.id));
@@ -175,7 +178,38 @@ function createUserStore(host, onError = () => {}) {
   }
   migrate();
   load();
-  return { load, get, has, set, setInherited, favorites, section };
+  return { load, snapshot, get, has, set, setInherited, favorites, section };
+}
+
+/**
+ * Partition effective user entries into controller collections in one pass.
+ * @param {UserEntry[]} entries
+ */
+function partitionUserEntries(entries) {
+  /** @type {Set<string>} */
+  const favorites = new Set();
+  /** @type {Map<string, string>} */
+  const collections = new Map();
+  /** @type {Map<string, string[]>} */
+  const tags = new Map();
+  /** @type {Map<string, number>} */
+  const reviews = new Map();
+  /** @type {string[]} */
+  const searches = [];
+  for (const entry of entries) {
+    if (entry.kind === "favorite") {
+      if (entry.value === true) favorites.add(entry.id);
+    } else if (entry.kind === "collection") {
+      collections.set(entry.id, /** @type {string} */ (entry.value));
+    } else if (entry.kind === "tags") {
+      tags.set(entry.id, /** @type {string[]} */ (entry.value));
+    } else if (entry.kind === "review") {
+      reviews.set(entry.id, /** @type {number} */ (entry.value));
+    } else if (entry.kind === "search" && entry.value) {
+      searches.push(entry.id);
+    }
+  }
+  return { favorites, collections, tags, reviews, searches };
 }
 
 /** @param {unknown} raw @returns {UserEntry[]} */
@@ -232,11 +266,15 @@ function importUserBackup(store, raw) {
  * Retain originals for backup; an explicit false or empty value wins.
  * @param {ReturnType<typeof createUserStore>} store
  * @param {Record<string, string>} aliases
+ * @param {UserEntry[]} [loadedEntries]
  */
-function inheritDuplicateWork(store, aliases) {
-  const entries = store.load().filter(entry =>
+function inheritDuplicateWork(store, aliases, loadedEntries) {
+  if (!aliases || !Object.keys(aliases).length) return 0;
+  const source = loadedEntries ?? store.load();
+  const entries = source.filter(entry =>
     ["favorite", "note", "tags", "collection"].includes(entry.kind) &&
     /^[0-9]{1,24}$/.test(aliases[entry.id] || "") && aliases[entry.id] !== entry.id);
+  if (!entries.length) return 0;
   // When several older listings have work, prefer the higher album ID.
   entries.sort((a, b) => BigInt(a.id) > BigInt(b.id) ? -1 : a.id === b.id ? 0 : 1);
   let copied = 0;
@@ -252,6 +290,6 @@ function inheritDuplicateWork(store, aliases) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { USER_PREFIX, INHERITED_PREFIX, validUserEntry, createUserStore, parseUserBackup, importUserBackup,
-    inheritDuplicateWork };
+  module.exports = { USER_PREFIX, INHERITED_PREFIX, validUserEntry, createUserStore, partitionUserEntries,
+    parseUserBackup, importUserBackup, inheritDuplicateWork };
 }
