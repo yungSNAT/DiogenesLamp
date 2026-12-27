@@ -2595,6 +2595,83 @@ fn album_links_without_an_id_are_not_a_layout_change() {
     assert_eq!(shard(dir.path()).len(), 2);
 }
 
+// One listing link the catalogue cannot hold once made the seller's next
+// shard read fail, and with it every later run.
+#[test]
+fn a_malformed_album_id_does_not_corrupt_the_shard() {
+    let dir = common::tmp();
+    let client = make_client();
+    client.set(
+        "albums?page=1",
+        list_item(&"9".repeat(25), "Bad") + &list_item("101", "Item A"),
+    );
+    client.set("/albums/999", album_page("Bad", ""));
+    for ts in [T1, T2] {
+        assert_eq!(run(&client, dir.path(), ts, opts()).error, "");
+    }
+    assert!(!client.called("/albums/999"));
+    assert_eq!(shard(dir.path()).keys().collect::<Vec<_>>(), ["101"]);
+}
+
+// Albums that failed last time are fetched last, so a run of them at the
+// head of a listing cannot abort every scrape before the rest is reached.
+#[test]
+fn known_failures_do_not_keep_later_albums_from_being_scraped() {
+    for refresh_days in [0, 14] {
+        let dir = common::tmp();
+        let client = paged(&[(101, 112)]).fetch_errors(&["/albums/10", "/albums/110"]);
+        let first = run_once(&client, dir.path(), T1, opts());
+        assert_eq!((first.scraped, first.failed), (0, 10));
+        let second = run_once(
+            &client,
+            dir.path(),
+            T2,
+            Options {
+                refresh_days,
+                ..opts()
+            },
+        );
+        assert_eq!((second.scraped, second.failed), (2, 10));
+        assert_eq!(shard(dir.path()).keys().collect::<Vec<_>>(), ["112", "111"]);
+    }
+}
+
+#[test]
+fn a_retry_abort_keeps_unreached_failures_for_the_next_run() {
+    let dir = common::tmp();
+    let broken = paged(&[(101, 112)]).fetch_errors(&["/albums/1"]);
+    // The second attempt reaches 111 and 112 before the first 10 failures.
+    for ts in [T1, T2] {
+        run_once(&broken, dir.path(), ts, opts());
+    }
+    let retry = || Options {
+        retry_failed: true,
+        ..opts()
+    };
+    let stopped = run_once(&broken, dir.path(), T3, retry());
+    assert_eq!(stopped.failed, 10);
+    assert!(stopped.error.starts_with("aborted after 10 consecutive"));
+    let recovered = run_once(&paged(&[(101, 113)]), dir.path(), T4, retry());
+    assert_eq!(recovered.resolved_ids, ids(101, 112));
+    assert_eq!(recovered.skipped, 1);
+    assert_eq!(
+        read_run(dir.path(), "sellerx").unwrap()["failed_ids"].py_str(),
+        "[]"
+    );
+}
+
+// The error names a debug copy only when one was written.
+#[test]
+fn a_debug_page_that_cannot_be_written_is_not_reported_as_saved() {
+    let dir = common::tmp();
+    common::write(&dir.path().join("debug"), "not a folder");
+    let client = FakeClient::new(&[("albums?page=1", EMPTY_PAGE.into())]);
+    assert_eq!(
+        run(&client, dir.path(), T1, opts()).error,
+        "page 1 of sellerx contains no albums - empty or closed seller?"
+    );
+}
+
 #[test]
 fn a_failed_cover_download_is_not_a_block() {
     let dir = common::tmp();

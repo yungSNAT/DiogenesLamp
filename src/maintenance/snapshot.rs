@@ -28,17 +28,8 @@ pub(super) fn snapshot_inner(root: &Path, validate: bool) -> Result<PathBuf> {
     if !pyerr::resolve(&directory).starts_with(pyerr::resolve(root)) {
         return value("snapshot directory escapes data directory");
     }
-    let name = format!(
-        "{}-{}.zip",
-        jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S"),
-        random_hex(8)
-    );
-    let path = directory.join(name);
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| Error::Os(pyerr::os_error(&e, Call::Open, &path)))?;
+    let stamp = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S-");
+    let (path, file) = create_temp(&directory, &stamp.to_string(), ".zip")?;
     let written = (|| -> Result<()> {
         let mut archive = zip::ZipWriter::new(file);
         for (relative, source) in &files {
@@ -82,7 +73,7 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
         let entry = archive
             .by_index_raw(i)
             .map_err(|_| Error::BadZip("File is not a zip file".into()))?;
-        total += entry.size();
+        total = total.saturating_add(entry.size());
         names.push(entry.name().map(|n| n.into_owned()).unwrap_or_default());
     }
     if names.len() > MAX_METADATA_FILES || total > MAX_METADATA_BYTES {
