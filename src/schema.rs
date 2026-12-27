@@ -303,9 +303,7 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
             else {
                 return value("invalid seller ID");
             };
-            if s.get("preferred")
-                .is_some_and(|v| !matches!(v, Value::Bool(_)))
-            {
+            if !matches!(s.get("preferred"), None | Some(Value::Bool(_))) {
                 return value("invalid seller preferred flag");
             }
             let shard_ok =
@@ -344,9 +342,7 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
                 let Some(s) = shop.as_object() else {
                     return value("invalid shop entry");
                 };
-                if s.get("preferred")
-                    .is_some_and(|v| !matches!(v, Value::Bool(_)))
-                {
+                if !matches!(s.get("preferred"), None | Some(Value::Bool(_))) {
                     return value("invalid shop preferred flag");
                 }
                 let url_valid = matches!(s.get("url"), Some(Value::Str(u)) if is_http_url(u));
