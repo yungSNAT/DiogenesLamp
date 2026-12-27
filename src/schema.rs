@@ -296,7 +296,7 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
         let Some(Value::Array(sellers)) = map.get("sellers") else {
             return value("index sellers must be an array");
         };
-        let mut seen: Vec<&str> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = Default::default();
         let mut indexed: std::collections::HashSet<&str> = Default::default();
         let selected = matches!(map.get("selection_version"), Some(Value::Int(1)));
         for seller in sellers {
@@ -311,10 +311,9 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
                 return value("invalid seller preferred flag");
             }
             let shard_ok = matches!(get(s, "shard"), Some(Value::Str(p)) if *p == format!("catalog/{id}.json"));
-            if seen.contains(&id.as_str()) || !shard_ok {
+            if !seen.insert(id.as_str()) || !shard_ok {
                 return value("duplicate seller or mismatched shard path");
             }
-            seen.push(id);
             if let Some(ids) = get(s, "album_ids") {
                 let Some(ids) = ids.as_array() else {
                     return value("invalid indexed album IDs");
