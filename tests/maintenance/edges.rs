@@ -418,6 +418,24 @@ fn restore_does_not_trust_the_sizes_a_snapshot_declares() {
     assert!(!dir.path().join("index.json").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn snapshot_rejects_names_that_would_alias_after_lossy_conversion() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = common::tmp();
+    catalogue(dir.path());
+    let runs = dir.path().join("runs");
+    write(&runs.join(OsStr::from_bytes(b"\xff.json")), "{}");
+    write(&runs.join("\u{fffd}.json"), "{}");
+    assert_eq!(
+        snapshot(dir.path()).unwrap_err(),
+        lamp::errors::Error::Value("unsafe catalogue path".into())
+    );
+    assert!(!dir.path().join("snapshots").exists());
+}
+
 // A folder that cannot be listed is an error, not an empty one: the snapshot
 // would leave its files out without a word.
 #[test]

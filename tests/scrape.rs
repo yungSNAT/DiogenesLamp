@@ -2636,6 +2636,30 @@ fn known_failures_do_not_keep_later_albums_from_being_scraped() {
     }
 }
 
+#[test]
+fn a_retry_abort_keeps_unreached_failures_for_the_next_run() {
+    let dir = common::tmp();
+    let broken = paged(&[(101, 112)]).fetch_errors(&["/albums/1"]);
+    // The second attempt reaches 111 and 112 before the first 10 failures.
+    for ts in [T1, T2] {
+        run_once(&broken, dir.path(), ts, opts());
+    }
+    let retry = || Options {
+        retry_failed: true,
+        ..opts()
+    };
+    let stopped = run_once(&broken, dir.path(), T3, retry());
+    assert_eq!(stopped.failed, 10);
+    assert!(stopped.error.starts_with("aborted after 10 consecutive"));
+    let recovered = run_once(&paged(&[(101, 113)]), dir.path(), T4, retry());
+    assert_eq!(recovered.resolved_ids, ids(101, 112));
+    assert_eq!(recovered.skipped, 1);
+    assert_eq!(
+        read_run(dir.path(), "sellerx").unwrap()["failed_ids"].py_str(),
+        "[]"
+    );
+}
+
 // The error names a debug copy only when one was written.
 #[test]
 fn a_debug_page_that_cannot_be_written_is_not_reported_as_saved() {
