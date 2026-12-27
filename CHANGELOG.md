@@ -16,6 +16,7 @@
 - The viewer now loads saved state from a single `localStorage` scan at startup (and 1 scan per refresh instead of 2), updates favourite toggles in place unless the favourites filter is active, indexes `similarCovers()` with a 9-band Hamming lookup, shares parsed item keys with ASCII and standard HTTPS fast paths during shard annotation, and caches date and ID keys in `newestListings()`.
 - Removed an internal design comment from `viewer/index.html` and deduplicated the Unix process-group interrupt tests in `src/cli.rs`.
 - The CLI and duplicate detector now share the ISO date format check. The CLI still rejects impossible calendar dates.
+- `lamp export` and the viewer's CSV export now put a leading `'` before a value that starts with a full-width `＝`, `＋`, `－` or `＠`, as they already did for the ordinary signs. Some spreadsheet locales can read the full-width signs as formulas.
 
 ## 0.1.7 (2026-12-25)
 
