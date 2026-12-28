@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.8 (2026-12-29)
+
 - `lamp scrape` skips listing cards unless the album ID has 1 to 24 ASCII digits. A single bad card could previously leave the catalogue unreadable.
 - Albums that failed in an earlier run come last so repeated failures do not block the remaining listings. The request limits stay the same.
 - The parser scans a run of digits before a possible currency once. A diagnostic names a saved page only when the write succeeded.
@@ -9,7 +11,6 @@
 - Maintenance commands report errors listing catalogue and run folders or obtaining random bytes for snapshot names. This prevents incomplete backups.
 - Lock errors distinguish a catalogue in use from a file system error.
 - The scraper rejects IPv6 targets outside `2000::/3`. NAT64 and IPv4-mapped addresses still use the embedded IPv4 address.
-
 - `lamp`'s HTML selector matching now avoids allocating a class list per element and returns from `select_one` on the first match in document order without materialising the whole subtree.
 - Restoring a snapshot now indexes the files and seller IDs once. Large backups no longer need a full scan for each seller.
 - Importing a backup in one tab now groups the updates shown in other open tabs. Single changes still appear immediately.
