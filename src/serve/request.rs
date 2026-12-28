@@ -5,10 +5,6 @@
 
 use super::*;
 
-pub(super) fn latin1(b: u8) -> u8 {
-    b
-}
-
 pub(super) fn handle(
     stream: &TcpStream,
     viewer: &Viewer,
