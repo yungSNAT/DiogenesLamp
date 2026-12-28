@@ -13,8 +13,13 @@ use lamp::cli::report_line;
 use lamp::scrape::SellerSummary;
 
 #[test]
-fn package_version() {
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.1.7");
+fn latest_changelog_release_matches_the_package_version() {
+    let latest = include_str!("../CHANGELOG.md")
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .find(|heading| *heading != "Unreleased")
+        .and_then(|heading| heading.split_whitespace().next());
+    assert_eq!(latest, Some(env!("CARGO_PKG_VERSION")));
 }
 
 /// The release smoke test runs `lamp --version` and needs a first line that
