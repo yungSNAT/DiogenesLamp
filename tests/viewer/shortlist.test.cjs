@@ -789,7 +789,7 @@ test("a photo is sent to lamp serve, its matches are tagged and shown, and a ref
   const errors = [];
   const { context, el } = createSavedWorkHarness({ albums: [album("11"), album("12")], onSavedDataError: msg => errors.push(msg) });
   const sent = [];
-  let reply = { ok: true, async json() { return { matches: [{ id: "12" }, { id: "99" }] }; } };
+  let reply = { ok: true, async json() { return { matches: [{ id: "99", distance: 0 }, { id: "12", distance: 3 }] }; } };
   context.fetch = async (url, init) => { sent.push({ url, init }); return reply; };
   const input = el("find-photo");
   const choose = async file => {
@@ -806,13 +806,13 @@ test("a photo is sent to lamp serve, its matches are tagged and shown, and a ref
   assert.deepEqual(context.userStore.get("tags", "12"), ["photo:shoe.v2"]);
   assert.ok(!context.userStore.get("tags", "11"));
   assert.equal(el("tag-filter").value, "photo:shoe.v2");
-  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 1 tagged photo:shoe.v2.");
+  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 1 tagged photo:shoe.v2. Closest: Album 12 (3/64 differences). A similar cover can be a different item.");
   assert.equal(input.value, "");
 
   for (let i = 0; i < 20; i++) context.userStore.set("tags", "11", [...(context.userStore.get("tags", "11") || []), `t${i}`]);
-  reply = { ok: true, async json() { return { matches: [{ id: "11" }] }; } };
+  reply = { ok: true, async json() { return { matches: [{ id: "11", distance: 8 }] }; } };
   await choose({ ...shoe, name: "boot.jpg", type: "image/jpeg" });
-  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 0 tagged photo:boot, 1 not: they already carry 20 tags.");
+  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 0 tagged photo:boot, 1 not: they already carry 20 tags. Closest: Album 11 (8/64 differences). A similar cover can be a different item.");
   assert.equal(el("tag-filter").value, "photo:shoe.v2");
   reply = { ok: true, async json() { return { matches: [] }; } };
   await choose({ ...shoe, type: "image/webp" });
@@ -843,7 +843,7 @@ test("a photo search shows it is running, keeps only the latest photo's reply an
   const album = id => ({ id, seller: "one", title: `Album ${id}`, thumb: "", album_url: `https://one.x.yupoo.com/albums/${id}`, links: [], history: [] });
   const errors = [];
   const { context, el } = createSavedWorkHarness({ albums: [album("11"), album("12")], onSavedDataError: msg => errors.push(msg) });
-  const report = ids => ({ ok: true, async json() { return { matches: ids.map(id => ({ id })) }; } });
+  const report = ids => ({ ok: true, async json() { return { matches: ids.map(id => ({ id, distance: id === "12" ? 1 : 5 })) }; } });
   const pending = [];
   const shown = [];
   context.fetch = (url, init) => {
@@ -866,7 +866,7 @@ test("a photo search shows it is running, keeps only the latest photo's reply an
   pending[0](report(["12"]));
   await settle();
   assert.equal(el("tag-filter").value, "photo:b");
-  assert.equal(el("action-status").textContent, "2 loaded albums have a cover like the photo; 2 tagged photo:b.");
+  assert.equal(el("action-status").textContent, "2 loaded albums have a cover like the photo; 2 tagged photo:b. Closest: Album 12 (1/64 differences), then 5/64. A similar cover can be a different item.");
   assert.deepEqual(context.userStore.get("tags", "12"), ["photo:b"]);
 
   choose("c.png");
@@ -919,11 +919,11 @@ test("a failed photo search leaves no running status, an older reply keeps the n
   await settle();
   assert.equal(input.value, "C:\\fakepath\\b.png");
   assert.equal(el("action-status").textContent, "Searching for covers like the photo.");
-  pending[2]({ ok: true, async json() { return { matches: [{ id: "11" }] }; } });
+  pending[2]({ ok: true, async json() { return { matches: [{ id: "11", distance: 0 }] }; } });
   await settle();
   assert.equal(input.value, "");
   assert.equal(note.hidden, true);
-  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 1 tagged photo:b.");
+  assert.equal(el("action-status").textContent, "1 loaded album has a cover like the photo; 1 tagged photo:b. Closest: Album 11 (0/64 differences). A similar cover can be a different item.");
 
   // Another action's warning stays, even one with the text a photo search's storage failure shows.
   note.textContent = "Shortlist could not be saved. Browser storage may be full or blocked.";
@@ -937,7 +937,7 @@ test("a failed photo search leaves no running status, an older reply keeps the n
   win.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
   choose("d.png");
   await settle();
-  pending[4]({ ok: true, async json() { return { matches: [{ id: "11" }] }; } });
+  pending[4]({ ok: true, async json() { return { matches: [{ id: "11", distance: 0 }] }; } });
   await settle();
   win.localStorage.setItem = setItem;
   assert.equal(note.textContent, "Storage write failed.");

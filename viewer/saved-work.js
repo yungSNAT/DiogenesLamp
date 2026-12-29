@@ -723,9 +723,11 @@ workEl("find-photo").addEventListener("change", async event => {
     const report = await response.json().catch(() => null);
     if (search !== photoSearches) return;
     if (!Array.isArray(report?.matches)) throw new Error(notServed);
-    const ids = new Set(report.matches.map(/** @param {{id: string}} m */ m => m.id));
+    /** @type {Map<string, number>} */
+    const distances = new Map(report.matches.map(/** @param {{id: string, distance: number}} m */ m => [m.id, m.distance]));
     const tag = "photo:" + file.name.replace(/\.[^.]*$/, "").slice(0, 44);
-    const matched = state.albums.filter(album => ids.has(album.id));
+    const distance = /** @param {import('./controller-types.js').ViewerAlbum} album */ album => /** @type {number} */ (distances.get(album.id));
+    const matched = state.albums.filter(album => distances.has(album.id)).sort((a, b) => distance(a) - distance(b));
     let full = 0;
     for (const album of matched) {
       const tags = userStore.get("tags", album.id) || [];
@@ -737,7 +739,9 @@ workEl("find-photo").addEventListener("change", async event => {
     const tagged = matched.length - full;
     const found = matched.length === 1 ? "1 loaded album has" : `${matched.length} loaded albums have`;
     actionStatus(matched.length ? `${found} a cover like the photo; ${tagged} tagged ${tag}` +
-      (full ? `, ${full} not: they already carry 20 tags.` : ".") : "No loaded album has a cover like the photo.");
+      (full ? `, ${full} not: they already carry 20 tags.` : ".") + ` Closest: ${matched[0].title} (${distance(matched[0])}/64 differences)` +
+      (matched[1] ? `, then ${distance(matched[1])}/64` : "") + ". A similar cover can be a different item." :
+      "No loaded album has a cover like the photo.");
     if (tagged) useFilters({...state.view.filters, tag});
   } catch (error) {
     if (search === photoSearches) {

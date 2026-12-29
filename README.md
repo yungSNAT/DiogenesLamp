@@ -454,7 +454,8 @@ for existing catalogues, backfill with `lamp prepare-covers` above
 bordered screenshots are not guaranteed to match until backfilled). Images smaller than 16×16 pixels (for `--crop-tolerant`)
 or single-colour pictures are refused. In the viewer `lamp serve` opens, **Find
 albums by photo** (under **More filters and saved work**) runs the default 8-bit
-search with a limit of 20 and tags the matches `photo:<file name>`; the photo goes
+search with a limit of 20, tags the matches `photo:<file name>` and names the
+closest, with its difference out of 64 and the next one's; the photo goes
 only to that local server and is not saved. `lamp serve` listens on 127.0.0.1
 only, and `POST /find-photo` is its one route that reads a request body; it
 answers only the viewer's own page. The image is read under the cover limits

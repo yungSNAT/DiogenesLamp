@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `lamp prepare-covers` now reads each cover file once from disk (still re-decoding resized JPEGs in memory for exact post-encode hashes), processes up to 4 unique cover paths concurrently in waves of at most 64 (flushing before duplicates so order stays stable), and counts `before_bytes` only when cover preparation succeeds (matching `after_bytes`). Writing seller shards avoids cloning album maps and redundant newline rewriting, and crop fingerprinting halves its summed-area table memory with wrapping 32-bit entries, exact under the 20-megapixel input cap.
+- **Find albums by photo** names the closest match with its difference out of 64 and the next one's, and says that a similar cover can be a different item.
 
 ## 0.1.8 (2026-12-29)
 
