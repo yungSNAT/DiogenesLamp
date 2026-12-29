@@ -46,7 +46,7 @@ fn cover_conversion_is_bounded_oriented_and_resumable() {
     let img = image::RgbImage::from_fn(1600, 800, |x, y| {
         image::Rgb([
             ((x * 3 + y * 5) % 256) as u8,
-            ((x * 7 ^ y * 11) % 256) as u8,
+            (((x * 7) ^ (y * 11)) % 256) as u8,
             (((x / 32 + y / 32) % 2) * 200) as u8,
         ])
     });

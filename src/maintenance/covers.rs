@@ -524,17 +524,15 @@ mod tests {
         );
         let mut empty_shard = Value::Null;
         let mut noop = || Ok(());
-        assert!(
-            !process_shard_covers(
-                Path::new("."),
-                &mut empty_shard,
-                1,
-                &mut counters,
-                &mut noop
-            )
-            .unwrap(),
-            "shard without albums array should be a no-op"
-        );
+        let changed = process_shard_covers(
+            Path::new("."),
+            &mut empty_shard,
+            1,
+            &mut counters,
+            &mut noop,
+        )
+        .expect("shard without albums array should return Ok(false)");
+        assert!(!changed, "shard without albums array should be a no-op");
     }
 
     #[test]
