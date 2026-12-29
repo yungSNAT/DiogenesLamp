@@ -35,7 +35,7 @@ impl Handler<'_> {
         if self.request_version != "HTTP/0.9" {
             let message = message.unwrap_or(status_text(code).0);
             self.buffer
-                .extend(format!("HTTP/1.0 {code} {message}\r\n").bytes().map(latin1));
+                .extend(format!("HTTP/1.0 {code} {message}\r\n").bytes());
         }
         self.send_header("Server", SERVER_VERSION);
         let now = SystemTime::now()
