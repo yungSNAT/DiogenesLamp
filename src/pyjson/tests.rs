@@ -195,3 +195,11 @@ fn nesting_past_the_bound_is_an_error() {
         );
     }
 }
+
+#[test]
+fn quote_escapes_control_and_preserves_utf8_runs() {
+    assert_eq!(
+        quote("plain ASCII + café 日本語 \"q\" \\s\n\r\t\u{8}\u{c}\u{1f} end"),
+        "\"plain ASCII + café 日本語 \\\"q\\\" \\\\s\\n\\r\\t\\b\\f\\u001f end\""
+    );
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `lamp prepare-covers` now reads each cover file once from disk (still re-decoding resized JPEGs in memory for exact post-encode hashes), processes up to 4 unique cover paths concurrently in waves of at most 64 (flushing before duplicates so order stays stable), and counts `before_bytes` only when cover preparation succeeds (matching `after_bytes`). Writing seller shards avoids cloning album maps and redundant newline rewriting, and crop fingerprinting halves its summed-area table memory with wrapping 32-bit entries, exact under the 20-megapixel input cap.
+
 ## 0.1.8 (2026-12-29)
 
 - `lamp scrape` skips listing cards unless the album ID has 1 to 24 ASCII digits. A single bad card could previously leave the catalogue unreadable.
