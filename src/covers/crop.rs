@@ -428,18 +428,6 @@ fn dhash_tier(d: u32) -> u8 {
     u8::from(d > 4)
 }
 
-fn tier0(_: u32) -> u8 {
-    0
-}
-
-fn tier1(_: u32) -> u8 {
-    1
-}
-
-fn tier2(_: u32) -> u8 {
-    2
-}
-
 fn record_match(
     a: Option<u64>,
     b: Option<u64>,
@@ -503,10 +491,10 @@ pub fn min_crop_score(
     for &q_head in q_heads {
         let qh = layout_hash_u64(q_head);
         for &ch in c_heads {
-            record_match(qh, ch, CROP_HASH_DISTANCE, tier0, &mut best);
+            record_match(qh, ch, CROP_HASH_DISTANCE, |_| 0, &mut best);
         }
         for &cw in c_rest {
-            record_match(qh, cw, CROP_HASH_DISTANCE, tier1, &mut best);
+            record_match(qh, cw, CROP_HASH_DISTANCE, |_| 1, &mut best);
         }
     }
     for &c_head in c_heads {
@@ -515,7 +503,7 @@ pub fn min_crop_score(
                 layout_hash_u64(qw),
                 c_head,
                 CROP_HASH_DISTANCE,
-                tier1,
+                |_| 1,
                 &mut best,
             );
         }
@@ -523,7 +511,7 @@ pub fn min_crop_score(
     for &qb in &fp.query_bridge {
         let qh = layout_hash_u64(qb);
         for &cw in c_wins {
-            record_match(qh, cw, CROP_HASH_DISTANCE, tier2, &mut best);
+            record_match(qh, cw, CROP_HASH_DISTANCE, |_| 2, &mut best);
         }
     }
     for (&qw, &cw) in q_rest.iter().zip(c_rest.iter()) {
@@ -531,7 +519,7 @@ pub fn min_crop_score(
             layout_hash_u64(qw),
             cw,
             CROP_HASH_DISTANCE,
-            tier2,
+            |_| 2,
             &mut best,
         );
     }

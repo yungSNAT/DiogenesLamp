@@ -32,7 +32,7 @@ pub use paths::http_date;
 #[cfg(test)]
 use paths::posix_normpath;
 use paths::{Resolved, guess_type, kept_words, parse_http_date, unquote_path};
-use request::{handle, latin1};
+use request::handle;
 use socket::{
     Deadline, SOCKET_READ_TIMEOUT, configure_stream, status_text, stream_by_deadline,
     valid_host_header, write_by_deadline,
