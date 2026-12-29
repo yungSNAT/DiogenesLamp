@@ -141,8 +141,7 @@ fn flush_cover_wave(
     let results = run_cover_batch(paths);
     counters.processed += indices.len() as i128;
     for (idx, res) in indices.iter().copied().zip(results) {
-        if let (Some(res), Some(album)) =
-            (res, albums.get_mut(idx).and_then(Value::as_object_mut))
+        if let (Some(res), Some(album)) = (res, albums.get_mut(idx).and_then(Value::as_object_mut))
         {
             match res {
                 Ok(prep) => {
