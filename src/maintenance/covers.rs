@@ -198,7 +198,7 @@ fn prepare_covers_within(root: &Path, limit: i128, max_metadata_bytes: u64) -> R
         let mut shard = read_metadata(&shard_path, &relative)?;
         let remaining = limit - counters.processed;
         let mut changed = false;
-        if let Some(albums) = shard
+        for albums in shard
             .as_object_mut()
             .and_then(|m| m.get_mut("albums"))
             .and_then(Value::as_array_mut)
@@ -482,6 +482,26 @@ mod tests {
             albums[0].as_object().unwrap()["thumb_version"].py_str(),
             albums[2].as_object().unwrap()["thumb_version"].py_str()
         );
+    }
+
+    #[test]
+    fn flush_cover_wave_skips_non_object_entries() {
+        let mut counters = BatchCounters {
+            processed: 0,
+            resized: 0,
+            before_bytes: 0,
+            after_bytes: 0,
+            missing_covers: 0,
+            errors: Vec::new(),
+        };
+        assert!(!flush_cover_wave(
+            &mut [Value::Null],
+            &[0],
+            &[PathBuf::from("nonexistent")],
+            &mut counters,
+        ));
+        assert_eq!(counters.processed, 1);
+        assert!(counters.errors.is_empty());
     }
 
     #[test]
