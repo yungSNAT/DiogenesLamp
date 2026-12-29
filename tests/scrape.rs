@@ -1110,6 +1110,91 @@ fn all_failed_fetches_report_an_error_but_partial_failures_do_not() {
 }
 
 #[test]
+fn consecutive_fetch_failures_abort_the_seller_and_reset_on_success() {
+    let twelve = [
+        "101", "102", "103", "104", "105", "106", "107", "108", "109", "110", "111", "112",
+    ];
+    let list: String = twelve
+        .iter()
+        .map(|a| list_item(a, &format!("Item {a}")))
+        .collect();
+    let dir = common::tmp();
+    let client = FakeClient::new(&[
+        ("albums?page=1", list.clone()),
+        ("albums?page=2", EMPTY_PAGE.into()),
+    ])
+    .fetch_errors(&["/albums/"]);
+    let summary = run(&client, dir.path(), T1, opts());
+    assert_eq!(summary.failed, 10);
+    assert!(summary.error.contains("aborted after 10 consecutive"));
+    assert!(!client.called("/albums/111"));
+
+    let dir = common::tmp();
+    let mut pages = seller_of(&twelve[..11]);
+    pages.retain(|(m, _)| m == "albums?page=1" || m == "albums?page=2" || m == "/albums/110");
+    let first_nine_and_eleventh = [
+        "/albums/101",
+        "/albums/102",
+        "/albums/103",
+        "/albums/104",
+        "/albums/105",
+        "/albums/106",
+        "/albums/107",
+        "/albums/108",
+        "/albums/109",
+        "/albums/111",
+    ];
+    let client = client_of(&pages).fetch_errors(&first_nine_and_eleventh);
+    let summary = run(&client, dir.path(), T1, opts());
+    assert_eq!(
+        (summary.scraped, summary.failed, summary.error.as_str()),
+        (1, 10, "")
+    );
+    assert!(client.called("/albums/111"));
+
+    let dir = common::tmp();
+    let client = FakeClient::new(&[
+        ("albums?page=1", list),
+        ("albums?page=2", EMPTY_PAGE.into()),
+    ])
+    .fetch_errors(&first_nine_and_eleventh)
+    .blocked(&["/albums/110"]);
+    let summary = run(&client, dir.path(), T1, opts());
+    assert_eq!(summary.failed, 10);
+    assert!(!summary.error.starts_with("blocked: aborted"));
+    assert!(summary.error.contains("aborted after 10 consecutive"));
+    assert!(summary.error.contains("blocked with HTTP 429"));
+    assert!(!client.called("/albums/111"));
+}
+
+#[test]
+fn a_fetch_failure_abort_does_not_confirm_a_short_listing() {
+    let dir = common::tmp();
+    run_once(&paged(&[(101, 112), (201, 206)]), dir.path(), T1, opts());
+    run_once(&paged(&[(101, 112)]), dir.path(), T2, opts());
+    let failing = paged(&[(101, 112)]).fetch_errors(&["/albums/1"]);
+    let summary = run_once(
+        &failing,
+        dir.path(),
+        "2026-08-19T12:00:00+10:00",
+        Options {
+            full: true,
+            ..opts()
+        },
+    );
+    assert_eq!(summary.failed, 10);
+    assert!(summary.error.starts_with("aborted after 10 consecutive"));
+    assert!(summary.error.contains("not marked gone"));
+    assert!(!summary.listing_complete);
+    assert_eq!(summary.short_missing, ids(201, 206));
+    assert!(
+        shard(dir.path())
+            .values()
+            .all(|a| !a.contains_key("gone_since"))
+    );
+}
+
+#[test]
 fn thumb_blocks_disable_covers_after_three_in_a_row_and_reset_on_success() {
     let dir = common::tmp();
     let client =
@@ -2510,6 +2595,83 @@ fn album_links_without_an_id_are_not_a_layout_change() {
     assert_eq!(shard(dir.path()).len(), 2);
 }
 
+// One listing link the catalogue cannot hold once made the seller's next
+// shard read fail, and with it every later run.
+#[test]
+fn a_malformed_album_id_does_not_corrupt_the_shard() {
+    let dir = common::tmp();
+    let client = make_client();
+    client.set(
+        "albums?page=1",
+        list_item(&"9".repeat(25), "Bad") + &list_item("101", "Item A"),
+    );
+    client.set("/albums/999", album_page("Bad", ""));
+    for ts in [T1, T2] {
+        assert_eq!(run(&client, dir.path(), ts, opts()).error, "");
+    }
+    assert!(!client.called("/albums/999"));
+    assert_eq!(shard(dir.path()).keys().collect::<Vec<_>>(), ["101"]);
+}
+
+// Albums that failed last time are fetched last, so a run of them at the
+// head of a listing cannot abort every scrape before the rest is reached.
+#[test]
+fn known_failures_do_not_keep_later_albums_from_being_scraped() {
+    for refresh_days in [0, 14] {
+        let dir = common::tmp();
+        let client = paged(&[(101, 112)]).fetch_errors(&["/albums/10", "/albums/110"]);
+        let first = run_once(&client, dir.path(), T1, opts());
+        assert_eq!((first.scraped, first.failed), (0, 10));
+        let second = run_once(
+            &client,
+            dir.path(),
+            T2,
+            Options {
+                refresh_days,
+                ..opts()
+            },
+        );
+        assert_eq!((second.scraped, second.failed), (2, 10));
+        assert_eq!(shard(dir.path()).keys().collect::<Vec<_>>(), ["112", "111"]);
+    }
+}
+
+#[test]
+fn a_retry_abort_keeps_unreached_failures_for_the_next_run() {
+    let dir = common::tmp();
+    let broken = paged(&[(101, 112)]).fetch_errors(&["/albums/1"]);
+    // The second attempt reaches 111 and 112 before the first 10 failures.
+    for ts in [T1, T2] {
+        run_once(&broken, dir.path(), ts, opts());
+    }
+    let retry = || Options {
+        retry_failed: true,
+        ..opts()
+    };
+    let stopped = run_once(&broken, dir.path(), T3, retry());
+    assert_eq!(stopped.failed, 10);
+    assert!(stopped.error.starts_with("aborted after 10 consecutive"));
+    let recovered = run_once(&paged(&[(101, 113)]), dir.path(), T4, retry());
+    assert_eq!(recovered.resolved_ids, ids(101, 112));
+    assert_eq!(recovered.skipped, 1);
+    assert_eq!(
+        read_run(dir.path(), "sellerx").unwrap()["failed_ids"].py_str(),
+        "[]"
+    );
+}
+
+// The error names a debug copy only when one was written.
+#[test]
+fn a_debug_page_that_cannot_be_written_is_not_reported_as_saved() {
+    let dir = common::tmp();
+    common::write(&dir.path().join("debug"), "not a folder");
+    let client = FakeClient::new(&[("albums?page=1", EMPTY_PAGE.into())]);
+    assert_eq!(
+        run(&client, dir.path(), T1, opts()).error,
+        "page 1 of sellerx contains no albums - empty or closed seller?"
+    );
+}
+
 #[test]
 fn a_failed_cover_download_is_not_a_block() {
     let dir = common::tmp();
@@ -2521,30 +2683,6 @@ fn a_failed_cover_download_is_not_a_block() {
     let thumbs = dir.path().join("thumbs").join("sellerx");
     assert!(!thumbs.join("101.jpg").exists());
     assert!(thumbs.join("102.jpg").exists());
-}
-
-#[test]
-fn a_long_listing_saves_the_shard_every_hundred_albums() {
-    let dir = common::tmp();
-    let listing: String = (1000..1101)
-        .map(|aid| list_item(&aid.to_string(), "T"))
-        .collect();
-    let saved_at_100 = Arc::new(Mutex::new(None));
-    let client = FakeClient::new(&[
-        ("albums?page=1", listing),
-        ("albums?page=2", EMPTY_PAGE.into()),
-        ("/albums/", album_page("T", "d")),
-    ]);
-    let (seen, root) = (saved_at_100.clone(), dir.path().to_path_buf());
-    *client.0.hook.lock().unwrap() = Some(Arc::new(move |url: &str| {
-        if url.contains("/albums/1100") {
-            *seen.lock().unwrap() = Some(load_shard(&root, "sellerx").unwrap().len());
-        }
-    }));
-    let result = run(&client, dir.path(), T1, opts());
-    assert_eq!(result.scraped, 101);
-    assert_eq!(*saved_at_100.lock().unwrap(), Some(100));
-    assert_eq!(shard(dir.path()).len(), 101);
 }
 
 // Python sorted by `album.get("updated_at", "")`: an album without one is

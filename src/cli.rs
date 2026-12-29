@@ -55,6 +55,8 @@ fn positive_int(text: &str) -> Result<i128, String> {
     Ok(value)
 }
 
+const MIN_POSITIVE_FLOAT: f64 = 1e-9;
+
 fn positive_float(text: &str) -> Result<f64, String> {
     let value = number_shaped(text)
         .then(|| pystr::parse_float(text))
@@ -62,6 +64,9 @@ fn positive_float(text: &str) -> Result<f64, String> {
         .ok_or("must be a number")?;
     if !value.is_finite() || value <= 0.0 {
         return Err("must be a finite number greater than 0".into());
+    }
+    if value < MIN_POSITIVE_FLOAT {
+        return Err("must be at least 1e-9".into());
     }
     Ok(value)
 }
@@ -75,15 +80,7 @@ fn export_format(text: &str) -> Result<String, String> {
 
 /// A calendar date as YYYY-MM-DD.
 fn day(text: &str) -> Result<String, String> {
-    let shape = text.len() == 10
-        && text.bytes().enumerate().all(|(i, b)| {
-            if i == 4 || i == 7 {
-                b == b'-'
-            } else {
-                b.is_ascii_digit()
-            }
-        });
-    if !shape || crate::isodate::parse_date(text).is_none() {
+    if !crate::isodate::is_ymd_shape(text) || crate::isodate::parse_date(text).is_none() {
         return Err("must be a date as YYYY-MM-DD".into());
     }
     Ok(text.into())
@@ -1290,10 +1287,9 @@ pub(crate) mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn run_notify_cancels_full_pipe_writer_when_descendant_keeps_stdin_open() {
+    fn assert_interrupt_kills_group(pid_name: &str, tail: &str) {
         let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("descendant.pid");
+        let pid_file = dir.path().join(pid_name);
         let row = crate::obj! { "pad" => crate::pyjson::Value::from("x".repeat(256 * 1024)) };
         let run = ScrapeRun {
             reported: 1,
@@ -1310,7 +1306,7 @@ pub(crate) mod tests {
             trigger.press();
         });
         let cmd = format!(
-            "exec 3<&0; sleep 30 <&3 >/dev/null 2>&1 & echo $! > '{}'",
+            "exec 3<&0; sleep 30 <&3 >/dev/null 2>&1 & echo $! > '{}'{tail}",
             pid_file.display()
         );
         let started = std::time::Instant::now();
@@ -1325,35 +1321,13 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn run_notify_cancels_full_pipe_writer_when_descendant_keeps_stdin_open() {
+        assert_interrupt_kills_group("descendant.pid", "");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn run_notify_interrupt_kills_command_process_group_with_full_pipe() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("group_descendant.pid");
-        let row = crate::obj! { "pad" => crate::pyjson::Value::from("x".repeat(256 * 1024)) };
-        let run = ScrapeRun {
-            reported: 1,
-            total: 1,
-            dry_run: false,
-            errored: 0,
-        };
-        let interrupt = Arc::new(Interrupt::default());
-        let trigger = Arc::clone(&interrupt);
-        let ready = pid_file.clone();
-        std::thread::spawn(move || {
-            let _ = wait_pid_file(&ready);
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            trigger.press();
-        });
-        let cmd = format!(
-            "exec 3<&0; sleep 30 <&3 >/dev/null 2>&1 & echo $! > '{}'; exec sleep 30",
-            pid_file.display()
-        );
-        let started = std::time::Instant::now();
-        let code = run_notify(Ok(vec![row]), &cmd, &interrupt, run, None);
-        let elapsed = started.elapsed();
-        let pid = wait_pid_file(&pid_file);
-        let dead = wait_dead(&pid);
-        assert_eq!(code, 130);
-        assert!(elapsed < std::time::Duration::from_secs(2), "{elapsed:?}");
-        assert!(dead, "descendant {pid} survived process-group kill");
+        assert_interrupt_kills_group("group_descendant.pid", "; exec sleep 30");
     }
 }

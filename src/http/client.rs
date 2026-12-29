@@ -109,7 +109,7 @@ impl Client {
                 hop += 1;
                 continue;
             }
-            if status == 429 || status == 403 {
+            if matches!(status, 403 | 429 | 567) {
                 return Err(Failure::Final(FetchError::Blocked(status)));
             }
             if (500..600).contains(&status) {

@@ -3,7 +3,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createUserStore, importUserBackup, parseUserBackup, inheritDuplicateWork } = require("../../viewer/user-store.js");
+const { createUserStore, partitionUserEntries, importUserBackup, parseUserBackup, inheritDuplicateWork } = require("../../viewer/user-store.js");
 function host() {
   const data = new Map();
   return { localStorage: { get length() { return data.size; },
@@ -268,4 +268,47 @@ test("a quota interruption reports its saved prefix and retries only the missing
   assert.equal(resumed.get("note", "101"), "Newer note");
   assert.equal(resumed.get("favorite", "102"), false);
   assert.equal(resumed.load().length, 6);
+});
+
+test("snapshot and partitionUserEntries avoid extra localStorage scans and inheritDuplicateWork reuses loaded entries", () => {
+  const data = new Map();
+  let keyCalls = 0, getItemCalls = 0;
+  const h = {
+    localStorage: {
+      get length() { return data.size; },
+      key: i => { keyCalls++; return [...data.keys()][i] ?? null; },
+      getItem: k => { getItemCalls++; return data.get(k) ?? null; },
+      setItem: (k, v) => data.set(k, v),
+    },
+  };
+  data.set("lamp.user-migrated.v1", "1");
+  data.set("lamp.user.v1.favorite.100", "true");
+  data.set("lamp.user.v1.favorite.101", "false");
+  data.set("lamp.user.v1.collection.100", JSON.stringify("Outerwear"));
+  data.set("lamp.user.v1.tags.100", JSON.stringify(["winter"]));
+  data.set("lamp.user.v1.review.s1", "1700000000000");
+  data.set("lamp.user.v1.search.my-search", JSON.stringify({ search: "coat" }));
+  data.set("lamp.user.v1.search.removed", "null");
+  const store = createUserStore(h);
+  // createUserStore ran 1 full scan.
+  assert.equal(keyCalls, data.size);
+  keyCalls = 0; getItemCalls = 0;
+  const snap = store.snapshot();
+  const parted = partitionUserEntries(snap);
+  assert.equal(keyCalls, 0);
+  assert.equal(getItemCalls, 0);
+  assert.deepEqual([...parted.favorites], ["100"]);
+  assert.deepEqual([...parted.collections], [["100", "Outerwear"]]);
+  assert.deepEqual([...parted.tags], [["100", ["winter"]]]);
+  assert.deepEqual([...parted.reviews], [["s1", 1700000000000]]);
+  assert.deepEqual(parted.searches, ["my-search"]);
+  // Empty aliases skip store.load() completely.
+  assert.equal(inheritDuplicateWork(store, {}), 0);
+  assert.equal(keyCalls, 0);
+  // Passing preloaded entries avoids a second full scan; store.has() still checks live storage.
+  assert.equal(inheritDuplicateWork(store, {100: "200"}, snap), 3);
+  assert.equal(keyCalls, 0);
+  assert.equal(store.get("favorite", "200"), true);
+  assert.equal(store.get("collection", "200"), "Outerwear");
+  assert.deepEqual(store.get("tags", "200"), ["winter"]);
 });

@@ -65,6 +65,17 @@ pub(super) fn write_by_deadline(stream: &TcpStream, data: &[u8]) -> std::io::Res
     writer.flush()
 }
 
+pub(super) fn stream_by_deadline(
+    stream: &TcpStream,
+    reader: &mut impl Read,
+    len: u64,
+) -> std::io::Result<()> {
+    let deadline = Instant::now() + write_allowance(usize::try_from(len).unwrap_or(usize::MAX));
+    let mut writer = Deadline { stream, deadline };
+    std::io::copy(&mut reader.take(len), &mut writer)?;
+    writer.flush()
+}
+
 pub(super) fn configure_stream(stream: &TcpStream) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(SOCKET_READ_TIMEOUT));

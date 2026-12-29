@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- `lamp prepare-covers` now reads and decodes each cover once, processes up to 4 unique cover paths concurrently (flushing before duplicates so order stays stable), counts `before_bytes` only for covers that decode cleanly (matching `after_bytes`), and writes seller shards without cloning album maps. Crop fingerprinting halves its summed-area table memory with wrapping 32-bit entries, exact under the 20-megapixel input cap.
+
+## 0.1.8 (2026-12-29)
+
+- `lamp scrape` skips listing cards unless the album ID has 1 to 24 ASCII digits. A single bad card could previously leave the catalogue unreadable.
+- Albums that failed in an earlier run come last so repeated failures do not block the remaining listings. The request limits stay the same.
+- The parser scans a run of digits before a possible currency once. A diagnostic names a saved page only when the write succeeded.
+- `lamp restore` rejects snapshots whose declared file sizes overflow the total used for the 256 MB limit.
+- Maintenance commands report errors listing catalogue and run folders or obtaining random bytes for snapshot names. This prevents incomplete backups.
+- Lock errors distinguish a catalogue in use from a file system error.
+- The scraper rejects IPv6 targets outside `2000::/3`. NAT64 and IPv4-mapped addresses still use the embedded IPv4 address.
+- `lamp`'s HTML selector matching now avoids allocating a class list per element and returns from `select_one` on the first match in document order without materialising the whole subtree.
+- Restoring a snapshot now indexes the files and seller IDs once. Large backups no longer need a full scan for each seller.
+- Importing a backup in one tab now groups the updates shown in other open tabs. Single changes still appear immediately.
+- The viewer now loads saved state from a single `localStorage` scan at startup (and 1 scan per refresh instead of 2), updates favourite toggles in place unless the favourites filter is active, indexes `similarCovers()` with a 9-band Hamming lookup, shares parsed item keys with ASCII and standard HTTPS fast paths during shard annotation, and caches date and ID keys in `newestListings()`.
+- Removed an internal design comment from `viewer/index.html` and deduplicated the Unix process-group interrupt tests in `src/cli.rs`.
+- The CLI and duplicate detector now share the ISO date format check. The CLI still rejects impossible calendar dates.
+- `lamp export` and the viewer's CSV export now put a leading `'` before a value that starts with a full-width `＝`, `＋`, `－` or `＠`, as they already did for the ordinary signs. Some spreadsheet locales can read the full-width signs as formulas.
+
+## 0.1.7 (2026-12-25)
+
+- `lamp scrape` now treats HTTP 567 responses as immediate non-retryable blocks (counting towards the 3-block abort and thumbnail disable limits) and aborts a seller after 10 consecutive album fetch failures without confirming missing albums as gone on a short listing.
+- `lamp serve` and `lamp demo` now reject `/data/` paths containing backslashes, colons, leading slashes after `/data/`, null bytes or escaping parent segments before path resolution, refuse cross-site `/data/` requests, cache catalogue shard ETags by file path, size and modification time, and stream shard responses in chunks instead of loading entire files into memory.
+- `lamp scrape --rps` now requires at least `1e-9` requests per second, and `RateLimiter` and `SystemClock::sleep` clamp extreme intervals to finite durations.
+- Removed the duplicate `pytables::LETTER_OR_NUMBER` Unicode table (identical to `pytables::ALNUM`) and pointed `pystr::is_letter_or_number` at `pytables::ALNUM`.
+- Deduplicated the Unix `Ctrl+C` and `SIGTERM` scrape-stop tests in `tests/cli.rs` through a shared helper.
+
 ## 0.1.6 (2026-12-22)
 
 - Choose Light, Dark or OLED in the viewer. OLED uses pure black and Dark uses onyx. The viewer follows the system theme until you choose one.

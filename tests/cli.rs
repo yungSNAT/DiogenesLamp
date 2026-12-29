@@ -13,8 +13,13 @@ use lamp::cli::report_line;
 use lamp::scrape::SellerSummary;
 
 #[test]
-fn package_version() {
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.1.6");
+fn latest_changelog_release_matches_the_package_version() {
+    let latest = include_str!("../CHANGELOG.md")
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .find(|heading| *heading != "Unreleased")
+        .and_then(|heading| heading.split_whitespace().next());
+    assert_eq!(latest, Some(env!("CARGO_PKG_VERSION")));
 }
 
 /// The release smoke test runs `lamp --version` and needs a first line that
@@ -363,6 +368,20 @@ fn nonsense_numeric_args_are_usage_errors() {
         assert_eq!(code, 2, "{args:?}");
         assert!(out.is_empty() && err.contains("error"));
     }
+}
+
+#[test]
+fn rps_below_floor_is_rejected() {
+    let err = lamp::cli::build_parser()
+        .try_get_matches_from(["lamp", "scrape", "--rps", "0.00000000000000000001"])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("1e-9"), "{err}");
+    assert!(
+        lamp::cli::build_parser()
+            .try_get_matches_from(["lamp", "scrape", "--rps", "1e-9"])
+            .is_ok()
+    );
 }
 
 /// The help lists every command and option with no default annotations, and
@@ -747,12 +766,8 @@ fn serve_on_a_busy_port_fails() {
     );
 }
 
-/// Ctrl+C during a scrape stops it with exit code 130 and says what was kept.
-/// The report lines fill stdout's pipe until it is read, so the run is still
-/// going when the signal arrives. Signalled with `kill -INT`, so Unix only.
 #[cfg(unix)]
-#[test]
-fn ctrl_c_stops_a_scrape_with_exit_code_130() {
+fn stop_scrape_with_signal(signal: &str, data_name: &str, dry_run: bool, saved: &str) {
     use std::io::BufRead;
     const SELLERS: usize = 3000;
     let dir = common::tmp();
@@ -766,77 +781,19 @@ fn ctrl_c_stops_a_scrape_with_exit_code_130() {
         ));
     }
     write(&sources, toml);
-    for (dry_run, saved) in [
-        (
-            false,
-            " sellers; finished work is saved and index.json is written",
-        ),
-        (true, " sellers"),
-    ] {
-        let data = dir.path().join(format!("d{dry_run}"));
-        let mut args = vec![
-            "--sources".to_string(),
-            sources.to_string_lossy().into_owned(),
-            "--data".to_string(),
-            data.to_string_lossy().into_owned(),
-            "scrape".to_string(),
-        ];
-        if dry_run {
-            args.push("--dry-run".into());
-        }
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lamp"))
-            .args(&args)
-            .env_remove("PYTHONUNBUFFERED")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
-        assert!(line.starts_with(&format!("[1/{SELLERS}] ")), "{line}");
-        let signalled = Command::new("kill")
-            .args(["-INT", &child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(signalled.success());
-        let mut rest = String::new();
-        stdout.read_to_string(&mut rest).unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(130), "{stderr}");
-        let last = stderr.lines().last().unwrap_or_default();
-        assert!(last.starts_with("interrupted after "), "{stderr}");
-        assert!(last.ends_with(&format!("of {SELLERS}{saved}")), "{stderr}");
+    let data = dir.path().join(data_name);
+    let mut args = vec![
+        "--sources".to_string(),
+        sources.to_string_lossy().into_owned(),
+        "--data".to_string(),
+        data.to_string_lossy().into_owned(),
+        "scrape".to_string(),
+    ];
+    if dry_run {
+        args.push("--dry-run".into());
     }
-}
-
-/// SIGTERM during a scrape stops it with exit code 130 and says what was kept.
-#[cfg(unix)]
-#[test]
-fn sigterm_stops_a_scrape_with_exit_code_130() {
-    use std::io::BufRead;
-    const SELLERS: usize = 3000;
-    let dir = common::tmp();
-    let sources = dir.path().join("many.toml");
-    let mut toml = String::new();
-    for n in 0..SELLERS {
-        toml.push_str(&format!(
-            "[yupoo.s{n}]\nurl = \"https://127.0.{}.{}\"\nname = \"s{n}\"\n",
-            n / 250,
-            n % 250 + 1
-        ));
-    }
-    write(&sources, toml);
-    let data = dir.path().join("dterm");
     let mut child = Command::new(env!("CARGO_BIN_EXE_lamp"))
-        .args([
-            "--sources",
-            sources.to_str().unwrap(),
-            "--data",
-            data.to_str().unwrap(),
-            "scrape",
-        ])
+        .args(&args)
         .env_remove("PYTHONUNBUFFERED")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -847,7 +804,7 @@ fn sigterm_stops_a_scrape_with_exit_code_130() {
     stdout.read_line(&mut line).unwrap();
     assert!(line.starts_with(&format!("[1/{SELLERS}] ")), "{line}");
     let signalled = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
+        .args([signal, &child.id().to_string()])
         .status()
         .unwrap();
     assert!(signalled.success());
@@ -858,11 +815,35 @@ fn sigterm_stops_a_scrape_with_exit_code_130() {
     assert_eq!(output.status.code(), Some(130), "{stderr}");
     let last = stderr.lines().last().unwrap_or_default();
     assert!(last.starts_with("interrupted after "), "{stderr}");
-    assert!(
-        last.ends_with(&format!(
-            "of {SELLERS} sellers; finished work is saved and index.json is written"
-        )),
-        "{stderr}"
+    assert!(last.ends_with(&format!("of {SELLERS}{saved}")), "{stderr}");
+}
+
+/// Ctrl+C during a scrape stops it with exit code 130 and says what was kept.
+/// The report lines fill stdout's pipe until it is read, so the run is still
+/// going when the signal arrives. Signalled with `kill -INT`, so Unix only.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_a_scrape_with_exit_code_130() {
+    for (dry_run, saved) in [
+        (
+            false,
+            " sellers; finished work is saved and index.json is written",
+        ),
+        (true, " sellers"),
+    ] {
+        stop_scrape_with_signal("-INT", &format!("d{dry_run}"), dry_run, saved);
+    }
+}
+
+/// SIGTERM during a scrape stops it with exit code 130 and says what was kept.
+#[cfg(unix)]
+#[test]
+fn sigterm_stops_a_scrape_with_exit_code_130() {
+    stop_scrape_with_signal(
+        "-TERM",
+        "dterm",
+        false,
+        " sellers; finished work is saved and index.json is written",
     );
 }
 

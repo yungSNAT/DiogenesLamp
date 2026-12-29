@@ -116,11 +116,6 @@ impl Builder {
         }
     }
 
-    fn soup_end_tag(&mut self, name: &str) {
-        self.end_data(None);
-        self.pop_to_tag(name);
-    }
-
     pub(super) fn start_tag(
         &mut self,
         tag: &str,
@@ -150,7 +145,8 @@ impl Builder {
         {
             *count -= 1;
         } else {
-            self.soup_end_tag(tag);
+            self.end_data(None);
+            self.pop_to_tag(tag);
         }
     }
 

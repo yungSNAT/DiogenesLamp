@@ -28,17 +28,8 @@ pub(super) fn snapshot_inner(root: &Path, validate: bool) -> Result<PathBuf> {
     if !pyerr::resolve(&directory).starts_with(pyerr::resolve(root)) {
         return value("snapshot directory escapes data directory");
     }
-    let name = format!(
-        "{}-{}.zip",
-        jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S"),
-        random_hex(8)
-    );
-    let path = directory.join(name);
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| Error::Os(pyerr::os_error(&e, Call::Open, &path)))?;
+    let stamp = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%S-");
+    let (path, file) = create_temp(&directory, &stamp.to_string(), ".zip")?;
     let written = (|| -> Result<()> {
         let mut archive = zip::ZipWriter::new(file);
         for (relative, source) in &files {
@@ -82,16 +73,19 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
         let entry = archive
             .by_index_raw(i)
             .map_err(|_| Error::BadZip("File is not a zip file".into()))?;
-        total += entry.size();
+        total = total.saturating_add(entry.size());
         names.push(entry.name().map(|n| n.into_owned()).unwrap_or_default());
     }
     if names.len() > MAX_METADATA_FILES || total > MAX_METADATA_BYTES {
         return value("snapshot exceeds recovery limits");
     }
-    let mut records: Vec<(String, Value)> = Vec::new();
+    let has_duplicate_names = archive.has_duplicate_names();
+    let mut records: Vec<(String, Value)> = Vec::with_capacity(names.len());
+    let mut by_name: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
         data_path(root, name, false)?;
-        if archive.has_duplicate_names() || records.iter().any(|(n, _)| n == name) {
+        if has_duplicate_names || by_name.insert(name.as_str(), records.len()).is_some() {
             return value("duplicate snapshot member");
         }
         let mut entry = archive
@@ -105,12 +99,13 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
         validate_metadata(&parsed, name)?;
         records.push((name.clone(), parsed));
     }
-    let Some((_, index)) = records.iter().find(|(n, _)| n == "index.json") else {
+    let Some(&index_pos) = by_name.get("index.json") else {
         return value("snapshot has no index");
     };
+    let index = &records[index_pos].1;
     for seller in sellers_of(index) {
         let shard = seller.get("shard").map(Value::py_str).unwrap_or_default();
-        if !records.iter().any(|(n, _)| *n == shard) {
+        if !by_name.contains_key(shard.as_str()) {
             return value("snapshot is missing an indexed shard");
         }
     }
@@ -124,11 +119,6 @@ pub fn restore(root: &Path, archive_path: &Path) -> Result<Option<PathBuf>> {
             atomic_write_json(&data_path(root, relative, false)?, payload)?;
         }
     }
-    let index = records
-        .iter()
-        .find(|(n, _)| n == "index.json")
-        .map(|(_, v)| v.clone())
-        .unwrap_or(Value::Null);
-    atomic_write_json(&data_path(root, "index.json", false)?, &index)?;
+    atomic_write_json(&data_path(root, "index.json", false)?, index)?;
     Ok(previous)
 }

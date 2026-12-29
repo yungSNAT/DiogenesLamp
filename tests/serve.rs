@@ -127,6 +127,10 @@ fn data_path_traversal_is_refused() {
         "/data/....//outside.txt",
         "/data/%252e%252e/outside.txt",
         "/%252e%252e/outside.txt",
+        "/data/%5C%5Ch%5Cs%5Cx",
+        "/data/%5C%5C.%5CD%5CT",
+        "/data/C:%5CW%5Cf",
+        "/data//etc/passwd",
     ] {
         let reply = get(server.port, attempt);
         assert_ne!(reply.status, 200, "{attempt}");
@@ -136,6 +140,130 @@ fn data_path_traversal_is_refused() {
         );
     }
     assert_eq!(get(server.port, "/data/index.json").status, 200);
+}
+
+#[cfg(unix)]
+#[test]
+fn data_symlink_escape_is_refused() {
+    let dir = common::tmp();
+    let (viewer, data) = layout(dir.path());
+    let outside = dir.path().join("outside.txt");
+    write(&outside, "must never be served");
+    std::os::unix::fs::symlink(&outside, data.join("escape.txt")).unwrap();
+    let server = start(Viewer::Dir(viewer), &data);
+    let reply = get(server.port, "/data/escape.txt");
+    assert_eq!(reply.status, 404);
+    assert!(!String::from_utf8_lossy(&reply.body).contains("must never be served"));
+}
+
+#[test]
+fn catalogue_shard_etag_is_cached_and_streamed() {
+    let dir = common::tmp();
+    let (viewer, data) = layout(dir.path());
+    let shard = data.join("catalog/large.json");
+    let mut payload = Vec::with_capacity(2 << 20);
+    payload.extend_from_slice(br#"{"pad":""#);
+    payload.resize((2 << 20) - 2, b'a');
+    payload.extend_from_slice(br#""}"#);
+    write(&shard, &payload);
+    let server = std::sync::Arc::new(make_server(Viewer::Dir(viewer), &data, 0).unwrap());
+    let port = server.port();
+    let stop = server.shutdown_handle();
+    let serving = std::sync::Arc::clone(&server);
+    let thread = std::thread::spawn(move || serving.serve_forever());
+    let first = get(port, "/data/catalog/large.json");
+    assert_eq!(first.status, 200);
+    assert_eq!(first.body, payload);
+    let etag = first.header("ETag").unwrap().to_string();
+    let head = request(port, "HEAD", "/data/catalog/large.json", &[]);
+    assert!(
+        head.status == 200 && head.body.is_empty() && head.header("ETag") == Some(etag.as_str())
+    );
+    let not_modified = request(
+        port,
+        "GET",
+        "/data/catalog/large.json",
+        &[("If-None-Match", &etag)],
+    );
+    assert!(not_modified.status == 304 && not_modified.body.is_empty());
+    let second = get(port, "/data/catalog/large.json");
+    assert_eq!(second.status, 200);
+    assert_eq!(second.body, payload);
+    assert_eq!(server.shard_hash_count(), 1);
+    write(&shard, br#"{"pad":"b"}"#);
+    let updated = get(port, "/data/catalog/large.json");
+    assert_eq!(updated.status, 200);
+    assert_eq!(updated.body, br#"{"pad":"b"}"#);
+    assert_ne!(updated.header("ETag"), Some(etag.as_str()));
+    assert_eq!(server.shard_hash_count(), 2);
+    std::fs::create_dir_all(data.join("catalog/dir.json")).unwrap();
+    assert_eq!(get(port, "/data/catalog/dir.json").status, 301);
+    assert_eq!(get(port, "/data/catalog/dir.json/").status, 404);
+    stop.store(true, Ordering::SeqCst);
+    thread.join().unwrap();
+}
+
+#[test]
+fn cross_site_data_requests_are_refused() {
+    let dir = common::tmp();
+    let (viewer, data) = layout(dir.path());
+    let server = start(Viewer::Dir(viewer), &data);
+    let host = format!("127.0.0.1:{}", server.port);
+    let own_origin = format!("http://{host}");
+    let own_referer = format!("http://{host}/");
+    let lookalike_referer = format!("http://{host}.evil.example/");
+    for headers in [
+        vec![("Host", host.as_str()), ("Sec-Fetch-Site", "cross-site")],
+        vec![("Host", host.as_str()), ("Sec-Fetch-Site", "same-site")],
+        vec![("Host", host.as_str()), ("Origin", "https://evil.example")],
+        vec![("Host", host.as_str()), ("Origin", "null")],
+        vec![
+            ("Host", host.as_str()),
+            ("Referer", "https://evil.example/"),
+        ],
+        vec![
+            ("Host", host.as_str()),
+            ("Referer", lookalike_referer.as_str()),
+        ],
+        vec![
+            ("Host", host.as_str()),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Sec-Fetch-Site", "cross-site"),
+        ],
+        vec![
+            ("Host", host.as_str()),
+            ("Origin", own_origin.as_str()),
+            ("Origin", "https://evil.example"),
+        ],
+        vec![
+            ("Host", host.as_str()),
+            ("Referer", own_referer.as_str()),
+            ("Referer", own_referer.as_str()),
+        ],
+    ] {
+        assert_eq!(
+            request(server.port, "GET", "/data/index.json", &headers).status,
+            403,
+            "{headers:?}"
+        );
+    }
+    let query_referer = format!("http://{host}?x=1");
+    let hash_referer = format!("http://{host}#top");
+    for headers in [
+        vec![("Host", host.as_str()), ("Sec-Fetch-Site", "same-origin")],
+        vec![("Host", host.as_str()), ("Sec-Fetch-Site", "none")],
+        vec![("Host", host.as_str()), ("Origin", own_origin.as_str())],
+        vec![("Host", host.as_str()), ("Referer", own_referer.as_str())],
+        vec![("Host", host.as_str()), ("Referer", own_origin.as_str())],
+        vec![("Host", host.as_str()), ("Referer", query_referer.as_str())],
+        vec![("Host", host.as_str()), ("Referer", hash_referer.as_str())],
+    ] {
+        assert_eq!(
+            request(server.port, "GET", "/data/index.json", &headers).status,
+            200,
+            "{headers:?}"
+        );
+    }
 }
 
 #[test]
@@ -203,7 +331,7 @@ fn catalogue_shards_revalidate_by_content() {
         assert_eq!(reply.header("Cache-Control"), Some("no-cache"));
         assert_eq!(reply.header("ETag"), Some(etag.as_str()));
     }
-    write(&shard, br#"{"value":2}"#);
+    write(&shard, br#"{"value":20}"#);
     std::fs::File::options()
         .write(true)
         .open(&shard)
@@ -221,9 +349,28 @@ fn catalogue_shards_revalidate_by_content() {
     );
     assert_eq!(
         (fresh.status, fresh.body.as_slice()),
-        (200, &br#"{"value":2}"#[..])
+        (200, &br#"{"value":20}"#[..])
     );
-    assert_ne!(fresh.header("ETag"), Some(etag.as_str()));
+    let fresh_etag = fresh.header("ETag").unwrap().to_string();
+    assert_ne!(fresh_etag, etag);
+    write(&shard, br#"{"value":30}"#);
+    std::fs::File::options()
+        .write(true)
+        .open(&shard)
+        .unwrap()
+        .set_modified(mtime + std::time::Duration::from_millis(1))
+        .unwrap();
+    let newer = request(
+        server.port,
+        "GET",
+        "/data/catalog/seller.json",
+        &[("If-None-Match", &fresh_etag)],
+    );
+    assert_eq!(
+        (newer.status, newer.body.as_slice()),
+        (200, &br#"{"value":30}"#[..])
+    );
+    assert_ne!(newer.header("ETag"), Some(fresh_etag.as_str()));
     let missing = request(
         server.port,
         "GET",

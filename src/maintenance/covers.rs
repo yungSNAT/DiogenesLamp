@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 use crate::covers::{PreparedCover, prepare_cover};
 
-const MAX_COVER_WORKERS: usize = 8;
+const MAX_COVER_WORKERS: usize = 4;
 
 fn run_cover_batch_with<T: Send>(
     paths: &[PathBuf],
@@ -463,8 +463,14 @@ mod tests {
         atomic_write_json(&data.join("catalog/one.json"), &shard).unwrap();
 
         let report = prepare_covers(data, 10).unwrap();
+        let resized_len = std::fs::metadata(thumbs.join("1.png")).unwrap().len() as i128;
         assert_eq!(report["processed"].as_int(), Some(3));
         assert_eq!(report["resized"].as_int(), Some(1));
+        assert_eq!(
+            report["before_bytes"].as_int(),
+            Some(png.len() as i128 + resized_len)
+        );
+        assert_eq!(report["after_bytes"].as_int(), Some(resized_len * 2));
         assert_eq!(report["errors"].as_array().unwrap().len(), 1);
         assert!(
             report["errors"].as_array().unwrap()[0]

@@ -11,7 +11,7 @@ use crate::locking::CatalogueLock;
 use crate::pyerr::{self, Call};
 use crate::pyjson::{self, Map, Value};
 use crate::schema::{canonical_album, data_path, validate_metadata};
-use crate::storage::{atomic_write_json, truthy};
+use crate::storage::{atomic_write_json, create_temp, truthy};
 
 mod covers;
 mod export;
@@ -41,31 +41,32 @@ pub fn read_metadata(path: &Path, relative: &str) -> Result<Value> {
 }
 
 /// `sorted(dir.glob("*.json"))`: case-insensitive matching and ordering on
-/// Windows, as pathlib does there.
-fn json_files(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+/// Windows, as pathlib does there. A missing folder holds none; one that
+/// cannot be listed is an error, so no caller takes part of it for the whole.
+fn json_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let error = |e: std::io::Error| Error::Os(pyerr::os_error(&e, Call::Os, dir));
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.map_err(error)?,
     };
-    let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| {
-            if cfg!(windows) {
-                name.to_lowercase().ends_with(".json")
-            } else {
-                name.ends_with(".json")
-            }
-        })
-        .collect();
-    if cfg!(windows) {
-        names.sort_by_key(|n| n.to_lowercase());
-    } else {
-        names.sort();
+    let mut files = Vec::new();
+    for entry in entries {
+        let name = entry
+            .map_err(error)?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        if name.ends_with(".json") || cfg!(windows) && name.to_lowercase().ends_with(".json") {
+            let path = dir.join(&name);
+            files.push((name, path));
+        }
     }
-    names
-        .into_iter()
-        .map(|n| (n.clone(), dir.join(n)))
-        .collect()
+    if cfg!(windows) {
+        files.sort_by_key(|(name, _)| name.to_lowercase());
+    } else {
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    Ok(files)
 }
 
 /// Metadata files as (relative posix path, path), plus total byte size.
@@ -76,7 +77,7 @@ pub(super) fn metadata_files_sized(root: &Path) -> Result<(Vec<(String, PathBuf)
         files.push(("index.json".to_string(), index));
     }
     for dir in ["catalog", "runs"] {
-        for (name, path) in json_files(&root.join(dir)) {
+        for (name, path) in json_files(&root.join(dir))? {
             files.push((format!("{dir}/{name}"), path));
         }
     }
@@ -272,12 +273,6 @@ pub fn diagnose(root: &Path) -> Map {
         Value::Array(issues.into_iter().map(Value::Str).collect()),
     );
     report
-}
-
-fn random_hex(n: usize) -> String {
-    let mut bytes = vec![0u8; n.div_ceil(2)];
-    let _ = getrandom::fill(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()[..n].to_string()
 }
 
 fn zip_time(path: &Path) -> zip::DateTime {

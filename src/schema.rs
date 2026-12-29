@@ -170,10 +170,6 @@ pub fn public_https_host(raw: &str) -> Result<String> {
     numeric_host(&host)
 }
 
-fn get<'a>(map: &'a Map, key: &str) -> Option<&'a Value> {
-    map.get(key)
-}
-
 fn is_str(v: Option<&Value>) -> bool {
     matches!(v, Some(Value::Str(_)))
 }
@@ -296,26 +292,26 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
         let Some(Value::Array(sellers)) = map.get("sellers") else {
             return value("index sellers must be an array");
         };
-        let mut seen: Vec<&str> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = Default::default();
         let mut indexed: std::collections::HashSet<&str> = Default::default();
         let selected = matches!(map.get("selection_version"), Some(Value::Int(1)));
         for seller in sellers {
             let Some(s) = seller.as_object() else {
                 return value("invalid seller ID");
             };
-            let Some(Value::Str(id)) = get(s, "id").filter(|v| v.as_str().is_some_and(seller_id))
+            let Some(Value::Str(id)) = s.get("id").filter(|v| v.as_str().is_some_and(seller_id))
             else {
                 return value("invalid seller ID");
             };
-            if get(s, "preferred").is_some_and(|v| !matches!(v, Value::Bool(_))) {
+            if !matches!(s.get("preferred"), None | Some(Value::Bool(_))) {
                 return value("invalid seller preferred flag");
             }
-            let shard_ok = matches!(get(s, "shard"), Some(Value::Str(p)) if *p == format!("catalog/{id}.json"));
-            if seen.contains(&id.as_str()) || !shard_ok {
+            let shard_ok =
+                matches!(s.get("shard"), Some(Value::Str(p)) if *p == format!("catalog/{id}.json"));
+            if !seen.insert(id.as_str()) || !shard_ok {
                 return value("duplicate seller or mismatched shard path");
             }
-            seen.push(id);
-            if let Some(ids) = get(s, "album_ids") {
+            if let Some(ids) = s.get("album_ids") {
                 let Some(ids) = ids.as_array() else {
                     return value("invalid indexed album IDs");
                 };
@@ -346,10 +342,10 @@ pub fn validate_metadata(value_in: &Value, relative: &str) -> Result<()> {
                 let Some(s) = shop.as_object() else {
                     return value("invalid shop entry");
                 };
-                if get(s, "preferred").is_some_and(|v| !matches!(v, Value::Bool(_))) {
+                if !matches!(s.get("preferred"), None | Some(Value::Bool(_))) {
                     return value("invalid shop preferred flag");
                 }
-                let url_valid = matches!(get(s, "url"), Some(Value::Str(u)) if is_http_url(u));
+                let url_valid = matches!(s.get("url"), Some(Value::Str(u)) if is_http_url(u));
                 if !url_valid {
                     return value("invalid shop URL");
                 }

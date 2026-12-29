@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 
-function harness() {
+function harness(beforeController) {
   class Element {
     constructor() { this.value = ""; this.textContent = ""; this.hidden = false;
       this.open = false; this.disabled = false; this.children = []; this.events = {};
@@ -28,6 +28,7 @@ function harness() {
   const window = {localStorage: {get length() {return data.size;}, key: i => [...data.keys()][i] ?? null,
     getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v)},
     addEventListener(event, callback) { (windowEvents[event] ||= []).push(callback); },
+    removeEventListener(event, callback) { windowEvents[event] = windowEvents[event].filter(fn => fn !== callback); },
     confirm: () => true};
   const context = {window, document: {getElementById: el, createElement: () => new Element(),
     body: {classList: {add() {}, remove() {}}}}, location: {href: "http://localhost/", search: ""},
@@ -45,7 +46,6 @@ function harness() {
     moveCursor(at) {context.cursor = at;}, savedDataError() {}};
   for (const name of ["user-store", "discovery", "dedup", "filters", "prefs", "agents", "catalogue", "kinds", "view-state", "shortlist", "shortcuts"])
     Object.assign(context, require(`../../viewer/${name}.js`));
-  context.userStore = context.createUserStore(window);
   context.state = {albums: [], filtered: [], albumAliases: {}, listingAliases: {}, favorites: new Set(), shortlist: new Map(),
     view: {filters: context.defaultFilters(), storedFilters: context.defaultFilters()},
     prefs: context.normalizePrefs({}), index: {sellers: []}, loadedSellers: 0, failedShards: [],
@@ -53,7 +53,12 @@ function harness() {
   context.els = {collection: el("collection-filter"), tag: el("tag-filter"),
     seller: el("seller-filter"), exportFavs: el("export-favs"), grid: el("grid")};
   vm.createContext(context);
+  const app = readFileSync(join(__dirname, "../../viewer/app.js"), "utf8");
+  const startup = app.match(/const userStore = [\s\S]*?const initialUserData = [^;]+;/)[0];
+  context.userStore = vm.runInContext(startup + "\nuserStore;", context);
+  beforeController?.(context, key => windowEvents.storage.forEach(fn => fn({key})));
   vm.runInContext(readFileSync(join(__dirname, "../../viewer/saved-work.js"), "utf8"), context);
+  assert.equal(windowEvents.storage.length, 1);
   context.downloadWork = text => downloads.push(JSON.parse(text));
   return {context, state: context.state, store: context.userStore, el, downloads, window,
     storageEvent(key) { for (const callback of windowEvents.storage || []) callback({key}); }};
@@ -68,6 +73,30 @@ function replace(h, trusted = true) {
   h.state.albumAliases = trusted ? {100: "200"} : {};
   h.context.refreshSavedState(false);
 }
+
+test("startup reuses the first scan unless another tab wrote before the controller loaded", () => {
+  let scans = 0;
+  function countReloads({userStore}) {
+    const load = userStore.load;
+    userStore.load = () => { scans++; return load(); };
+  }
+  harness(countReloads);
+  assert.equal(scans, 0);
+  const h = harness((context, notify) => {
+    countReloads(context);
+    const other = context.createUserStore(context.window);
+    other.set("search", "Recent", {q: "recent"});
+    notify("lamp.user.v1.search.Recent");
+    other.setInherited("favorite", "100", true);
+    notify("lamp.inherited.v1.favorite.100");
+  });
+  // Neither change should need a successful catalogue fetch to become visible.
+  assert.equal(scans, 1);
+  assert.equal(h.state.favorites.has("100"), true);
+  assert.ok(h.el("saved-search").options.some(option => option.value === "Recent"));
+  harness((context, notify) => { countReloads(context); notify(null); });
+  assert.equal(scans, 2);
+});
 
 test("inherited storage events refresh saved state, retain open drafts and preserve explicit saves", () => {
   const h = harness(); open(h, ["200", "300"]);
@@ -242,4 +271,115 @@ test("a partial index's heading counts only the sellers read", () => {
   h.state.failedShards = ["one", "three"]; h.state.shardAlbums.delete("one"); h.state.unselectedAlbums.delete("one");
   h.context.rebuildAlbums(); h.context.refreshSavedState(false);
   assert.equal(h.el("preview-copies-note").textContent, "Listed 2 times in the sellers read; 1 could not be read. Cheapest first:");
+});
+
+test("toggleFavorite updates state and buttons in O(1) without scanning storage; favsOnly triggers applyFilters", () => {
+  const source = readFileSync(join(__dirname, "../../viewer/app.js"), "utf8");
+  const data = new Map();
+  let keyCalls = 0;
+  const store = require("../../viewer/user-store.js").createUserStore({
+    localStorage: {
+      get length() { return data.size; },
+      key: i => { keyCalls++; return [...data.keys()][i] ?? null; },
+      getItem: k => data.get(k) ?? null,
+      setItem: (k, v) => data.set(k, v),
+    },
+  });
+  const attrs = () => {
+    const map = new Map();
+    return {
+      isConnected: true,
+      id: "",
+      textContent: "",
+      getAttribute: k => map.get(k) ?? null,
+      setAttribute: (k, v) => map.set(k, v),
+    };
+  };
+  const cardBtn = attrs();
+  const previewBtn = attrs();
+  previewBtn.id = "preview-favourite";
+  const previewEl = {open: true};
+  const state = {favorites: new Set(), view: {filters: {favsOnly: false}}};
+  let applied = 0, previewSynced = 0;
+  const cardCache = new Map([["s1\u0000100", {querySelector: () => cardBtn}]]);
+  const toggleFavorite = new Function(
+    "userStore", "state", "favLabel", "cardCache", "setIfChanged", "document", "updatePreviewFavourite", "applyFilters",
+    source.match(/\nfunction toggleFavorite\([\s\S]*?\n\}\n/)[0] + "\nreturn toggleFavorite;"
+  )(
+    store,
+    state,
+    v => v ? "Remove from favourites" : "Add to favourites",
+    cardCache,
+    (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); },
+    {getElementById: id => id === "album-preview" ? previewEl : null},
+    () => { previewSynced++; previewBtn.setAttribute("aria-pressed", String(state.favorites.has("100"))); },
+    () => { applied++; }
+  );
+
+  // favsOnly = false: 0 full storage scans, no applyFilters(), updates clicked button + matching card + preview.
+  keyCalls = 0;
+  toggleFavorite("100", previewBtn);
+  assert.equal(keyCalls, 0);
+  assert.equal(applied, 0);
+  assert.equal(previewSynced, 1);
+  assert.equal(state.favorites.has("100"), true);
+  assert.equal(previewBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(previewBtn.textContent, "Remove from favourites");
+  assert.equal(cardBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(cardBtn.getAttribute("aria-label"), "Remove from favourites");
+
+  // favsOnly = true: still 0 full storage scans, calls applyFilters().
+  state.view.filters.favsOnly = true;
+  toggleFavorite("100", cardBtn);
+  assert.equal(keyCalls, 0);
+  assert.equal(applied, 1);
+  assert.equal(state.favorites.has("100"), false);
+  assert.equal(cardBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(previewBtn.getAttribute("aria-pressed"), "false");
+});
+
+test("cross-tab storage events refresh saved state with a single storage scan when nothing new is copied", () => {
+  const h = harness();
+  h.store.set("favorite", "100", true);
+  h.state.albumAliases = {100: "200"};
+  assert.equal(h.context.inheritDuplicateWork(h.store, h.state.albumAliases), 1);
+  let keyCalls = 0;
+  const origKey = h.window.localStorage.key;
+  h.window.localStorage.key = i => { keyCalls++; return origKey(i); };
+  h.storageEvent("lamp.user.v1.favorite.300");
+  assert.equal(keyCalls, h.window.localStorage.length);
+});
+
+test("cross-tab imports refresh immediately and once more with the latest saved values", () => {
+  const h = harness(); open(h);
+  h.el("preview-notes").value = "Open draft";
+  const other = h.context.createUserStore(h.window);
+  const timers = [];
+  h.context.setTimeout = callback => timers.push(callback);
+  let scans = 0;
+  const load = h.store.load;
+  h.store.load = () => { scans++; return load(); };
+  h.storageEvent("unrelated");
+  assert.equal(timers.length, 0);
+  other.set("favorite", "100", true);
+  h.storageEvent("lamp.user.v1.favorite.100");
+  assert.equal(h.state.favorites.has("100"), true);
+  for (let i = 0; i < 100; i++) {
+    other.set("note", String(i), "Imported");
+    h.storageEvent("lamp.user.v1.note." + i);
+  }
+  other.setInherited("favorite", "300", true);
+  h.storageEvent("lamp.inherited.v1.favorite.300");
+  h.store.set("favorite", "100", false);
+  assert.equal(scans, 1);
+  assert.equal(timers.length, 1);
+  timers.shift()();
+  assert.equal(scans, 2);
+  assert.deepEqual([...h.state.favorites], ["300"]);
+  assert.equal(h.el("preview-notes").value, "Open draft");
+  other.set("favorite", "300", false);
+  h.storageEvent("lamp.user.v1.favorite.300");
+  assert.equal(h.state.favorites.size, 0);
+  timers.shift()();
+  assert.equal(scans, 3);
 });

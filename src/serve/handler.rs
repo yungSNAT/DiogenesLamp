@@ -3,107 +3,7 @@
 
 //! The request handler: SimpleHTTPRequestHandler with DiogenesLamp's overrides.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
-
 use super::*;
-
-const ETAG_CACHE_LIMIT: usize = 2048;
-/// Skip caching small shards so same-size edits preserving mtime re-hash content.
-const ETAG_CACHE_MIN_BYTES: u64 = 64 * 1024;
-
-#[derive(Clone, Eq, PartialEq)]
-struct FileStamp {
-    len: u64,
-    modified: SystemTime,
-    #[cfg(unix)]
-    dev: u64,
-    #[cfg(unix)]
-    ino: u64,
-    #[cfg(unix)]
-    ctime: i64,
-    #[cfg(unix)]
-    ctime_nsec: i64,
-}
-
-fn file_stamp(meta: &std::fs::Metadata) -> Option<FileStamp> {
-    file_stamp_min(meta, ETAG_CACHE_MIN_BYTES)
-}
-
-fn file_stamp_min(meta: &std::fs::Metadata, min_bytes: u64) -> Option<FileStamp> {
-    if meta.len() < min_bytes {
-        return None;
-    }
-    let modified = meta.modified().ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        Some(FileStamp {
-            len: meta.len(),
-            modified,
-            dev: meta.dev(),
-            ino: meta.ino(),
-            ctime: meta.ctime(),
-            ctime_nsec: meta.ctime_nsec(),
-        })
-    }
-    #[cfg(not(unix))]
-    Some(FileStamp {
-        len: meta.len(),
-        modified,
-    })
-}
-
-type EtagCache = HashMap<PathBuf, (FileStamp, String)>;
-
-fn etag_cache() -> &'static Mutex<EtagCache> {
-    static CACHE: OnceLock<Mutex<EtagCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn cached_etag(path: &Path, stamp: &FileStamp) -> Option<String> {
-    let cache = etag_cache().lock().ok()?;
-    cache
-        .get(path)
-        .filter(|(saved, _)| saved == stamp)
-        .map(|(_, etag)| etag.clone())
-}
-
-fn store_etag_in(cache: &mut EtagCache, path: &Path, stamp: FileStamp, etag: String, limit: usize) {
-    if cache.len() >= limit && !cache.contains_key(path) {
-        cache.clear();
-    }
-    cache.insert(path.to_path_buf(), (stamp, etag));
-}
-
-fn store_etag(path: &Path, stamp: FileStamp, etag: String) {
-    if let Ok(mut cache) = etag_cache().lock() {
-        store_etag_in(&mut cache, path, stamp, etag, ETAG_CACHE_LIMIT);
-    }
-}
-
-fn quoted_sha256_etag(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let digest = Sha256::digest(bytes);
-    let mut buf = [0u8; 66];
-    buf[0] = b'"';
-    for (i, &b) in digest.iter().enumerate() {
-        buf[1 + i * 2] = HEX[usize::from(b >> 4)];
-        buf[2 + i * 2] = HEX[usize::from(b & 0x0f)];
-    }
-    buf[65] = b'"';
-    std::str::from_utf8(&buf)
-        .map(str::to_owned)
-        .unwrap_or_default()
-}
-
-fn etag_matches(validators: &str, etag: &str) -> bool {
-    validators.split(',').any(|v| {
-        let v = pystr::strip(v);
-        let v = v.strip_prefix("W/").unwrap_or(v);
-        v == "*" || v == etag
-    })
-}
 
 pub(super) struct Handler<'a> {
     pub(super) viewer: &'a Viewer,
@@ -115,6 +15,8 @@ pub(super) struct Handler<'a> {
     pub(super) headers: Vec<(String, String)>,
     pub(super) status: u16,
     pub(super) shard_etag: Option<String>,
+    pub(super) shard_cache: &'a ShardCache,
+    pub(super) shard_hashes: &'a AtomicUsize,
     pub(super) buffer: Vec<u8>,
     /// A failed header write leaves the socket unusable, so no body follows.
     pub(super) write_failed: bool,
@@ -195,20 +97,16 @@ impl Handler<'_> {
     }
 
     fn translate_path(&self, path: &str) -> Resolved {
-        let clean = pyurl::unquote(
-            path.split('?')
-                .next()
-                .unwrap_or("")
-                .split('#')
-                .next()
-                .unwrap_or(""),
-        );
+        let clean = unquote_path(path);
         let refused = || Resolved::Disk(self.data_dir.join(REFUSED), false);
         if clean.contains('\0') {
             return refused();
         }
-        if let Some(relative) = clean.strip_prefix("/data/") {
-            let candidate = pyerr::resolve(&self.data_dir.join(relative));
+        if clean.starts_with("/data/") {
+            let Some(joined) = data_target(self.data_dir, path) else {
+                return refused();
+            };
+            let candidate = pyerr::resolve(&joined);
             if candidate.starts_with(pyerr::resolve(self.data_dir)) {
                 return Resolved::Disk(candidate, false);
             }
@@ -233,17 +131,96 @@ impl Handler<'_> {
         }
     }
 
+    fn own_origin(&self, origin: &str) -> bool {
+        self.header("Host")
+            .is_some_and(|host| origin.strip_prefix("http://") == Some(host))
+    }
+
+    fn own_referer(&self, referer: &str) -> bool {
+        self.header("Host").is_some_and(|host| {
+            referer
+                .strip_prefix("http://")
+                .and_then(|rest| rest.strip_prefix(host))
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with(['/', '?', '#']))
+        })
+    }
+
+    fn cross_site_data_request(&self) -> bool {
+        let mut origins = 0usize;
+        let mut referers = 0usize;
+        for (key, value) in &self.headers {
+            let value = value.trim();
+            if key.eq_ignore_ascii_case("Sec-Fetch-Site")
+                && !matches!(value.to_ascii_lowercase().as_str(), "same-origin" | "none")
+            {
+                return true;
+            }
+            if key.eq_ignore_ascii_case("Origin") {
+                origins += 1;
+                if origins > 1 || !self.own_origin(value) {
+                    return true;
+                }
+            }
+            if key.eq_ignore_ascii_case("Referer") {
+                referers += 1;
+                if referers > 1 || !self.own_referer(value) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(super) fn shard_etag_for(
+        &self,
+        shard: &Path,
+        file: &mut std::fs::File,
+        len: u64,
+        modified: SystemTime,
+    ) -> Option<String> {
+        let cached = self
+            .shard_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(shard)
+            .filter(|tag| tag.len == len && tag.modified == modified)
+            .map(|tag| tag.etag.clone());
+        if let Some(etag) = cached {
+            return Some(etag);
+        }
+        let (etag, hashed) = hash_shard(file).ok()?;
+        file.rewind().ok()?;
+        self.shard_hashes.fetch_add(1, Ordering::Relaxed);
+        let unchanged = hashed == len
+            && file
+                .metadata()
+                .is_ok_and(|m| m.len() == len && m.modified().ok() == Some(modified));
+        if unchanged {
+            let mut cache = self
+                .shard_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cache.get(shard).is_none_or(|old| old.modified <= modified) {
+                cache.insert(
+                    shard.to_path_buf(),
+                    ShardTag {
+                        len,
+                        modified,
+                        etag: etag.clone(),
+                    },
+                );
+            }
+        }
+        Some(etag)
+    }
+
     /// `POST /find-photo`. Any page open in the browser can reach this
     /// server, so only the viewer's own origin may ask, and every header is
     /// checked before a byte of the image is read. The image, bounded by the
     /// request deadline and `MAX_IMAGE_BYTES`, stays in memory.
     pub(super) fn find_photo(&mut self, body: &mut impl Read) {
         // `handle` has already refused a Host that is not this server's.
-        let own_page = self.header("Host").is_some_and(|host| {
-            self.header("Origin")
-                .and_then(|o| o.strip_prefix("http://"))
-                == Some(host)
-        });
+        let own_page = self.header("Origin").is_some_and(|o| self.own_origin(o));
         let media = self
             .header("Content-Type")
             .and_then(|t| t.split(';').next());
@@ -283,65 +260,54 @@ impl Handler<'_> {
         }
     }
 
-    /// DiogenesLamp's override: shards are served with a content ETag.
+    /// DiogenesLamp's override: shards are served with a cached content ETag.
     pub(super) fn send_head(&mut self) {
         self.shard_etag = None;
-        let request_path = pyurl::unquote(self.path.split('?').next().unwrap_or(""));
+        let request_path = unquote_path(&self.path);
+        if request_path.starts_with("/data/") && self.cross_site_data_request() {
+            self.send_error(
+                403,
+                Some("Forbidden"),
+                Some("Cross-site data request is not allowed"),
+            );
+            return;
+        }
         if request_path.starts_with("/data/catalog/")
             && request_path.ends_with(".json")
             && let Resolved::Disk(target, _) = self.translate_path(&self.path)
         {
             let shard = pyerr::resolve(&target);
             if shard.starts_with(pyerr::resolve(&self.data_dir.join("catalog")))
-                && self.try_serve_shard(&shard)
+                && std::fs::metadata(&shard).is_ok_and(|m| m.is_file())
+                && let Ok(mut file) = std::fs::File::open(&shard)
+                && let Ok(meta) = file.metadata()
+                && let Ok(modified) = meta.modified()
+                && let Some(etag) = self.shard_etag_for(&shard, &mut file, meta.len(), modified)
             {
+                let len = meta.len();
+                self.shard_etag = Some(etag.clone());
+                let validators = self.header("If-None-Match").unwrap_or("").to_string();
+                let matched = validators.split(',').any(|v| {
+                    let v = pystr::strip(v);
+                    let v = v.strip_prefix("W/").unwrap_or(v);
+                    v == "*" || v == etag
+                });
+                if matched {
+                    self.send_response(304, None);
+                    self.end_headers();
+                    return;
+                }
+                self.send_response(200, None);
+                self.send_header("Content-Type", "application/json");
+                self.send_header("Content-Length", &len.to_string());
+                self.end_headers();
+                if self.command != "HEAD" && !self.write_failed {
+                    let _ = stream_by_deadline(self.stream, &mut file, len);
+                }
                 return;
             }
         }
         self.simple_send_head();
-    }
-
-    fn try_serve_shard(&mut self, shard: &Path) -> bool {
-        let stamp = std::fs::metadata(shard).ok().and_then(|m| file_stamp(&m));
-        let hit = stamp.as_ref().and_then(|s| cached_etag(shard, s));
-        let validators = self.header("If-None-Match").unwrap_or("").to_string();
-        if let Some(etag) = &hit
-            && etag_matches(&validators, etag)
-        {
-            self.shard_etag = Some(etag.clone());
-            self.send_response(304, None);
-            self.end_headers();
-            return true;
-        }
-        let Ok(body) = std::fs::read(shard) else {
-            return false;
-        };
-        let stamp_after = std::fs::metadata(shard).ok().and_then(|m| file_stamp(&m));
-        let stable = stamp.is_some()
-            && stamp_after == stamp
-            && stamp.as_ref().is_some_and(|s| s.len == body.len() as u64);
-        let etag = match (hit, stable) {
-            (Some(etag), true) => etag,
-            _ => {
-                let etag = quoted_sha256_etag(&body);
-                if stable && let Some(s) = stamp {
-                    store_etag(shard, s, etag.clone());
-                }
-                etag
-            }
-        };
-        self.shard_etag = Some(etag.clone());
-        if etag_matches(&validators, &etag) {
-            self.send_response(304, None);
-            self.end_headers();
-            return true;
-        }
-        self.send_response(200, None);
-        self.send_header("Content-Type", "application/json");
-        self.send_header("Content-Length", &body.len().to_string());
-        self.end_headers();
-        self.write_body(&body);
-        true
     }
 
     /// `SimpleHTTPRequestHandler.send_head`.
@@ -452,92 +418,32 @@ impl Handler<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+struct HashWriter(Sha256);
 
-    #[test]
-    fn quoted_sha256_etag_matches_digest_and_cache_bounds_entries() {
-        assert_eq!(
-            quoted_sha256_etag(b""),
-            "\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\""
-        );
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("big.json");
-        std::fs::write(&path, vec![b'a'; 64 * 1024]).unwrap();
-        let meta = std::fs::metadata(&path).unwrap();
-        assert!(file_stamp_min(&meta, 64 * 1024 + 1).is_none());
-        let stamp = file_stamp(&meta).unwrap();
-        let mut cache = EtagCache::new();
-        let p1 = PathBuf::from("one.json");
-        let p2 = PathBuf::from("two.json");
-        let p3 = PathBuf::from("three.json");
-        store_etag_in(&mut cache, &p1, stamp.clone(), "\"1\"".into(), 2);
-        store_etag_in(&mut cache, &p2, stamp.clone(), "\"2\"".into(), 2);
-        store_etag_in(&mut cache, &p1, stamp.clone(), "\"1b\"".into(), 2);
-        assert_eq!(cache.len(), 2);
-        store_etag_in(&mut cache, &p3, stamp, "\"3\"".into(), 2);
-        assert_eq!(cache.len(), 1);
-        assert_eq!(cache.get(&p3).map(|(_, e)| e.as_str()), Some("\"3\""));
+impl Write for HashWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
     }
 
-    #[test]
-    fn large_shard_uses_etag_cache_and_invalidates_on_size_or_mtime_change() {
-        let tmp = tempfile::tempdir().unwrap();
-        let catalog = tmp.path().join("catalog");
-        std::fs::create_dir_all(&catalog).unwrap();
-        let shard = catalog.join("large.json");
-        let body_a = vec![b'x'; 70 * 1024];
-        std::fs::write(&shard, &body_a).unwrap();
-        let server = make_server(Viewer::Embedded, tmp.path(), 0).unwrap();
-        let port = server.port();
-        let stop = server.shutdown_handle();
-        let handle = std::thread::spawn(move || server.serve_forever());
-        let send = |headers: &[(&str, &str)]| {
-            use std::fmt::Write as _;
-            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let mut req =
-                format!("GET /data/catalog/large.json HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n");
-            for (k, v) in headers {
-                let _ = write!(req, "{k}: {v}\r\n");
-            }
-            req.push_str("\r\n");
-            s.write_all(req.as_bytes()).unwrap();
-            let mut buf = Vec::new();
-            s.read_to_end(&mut buf).unwrap();
-            String::from_utf8_lossy(&buf).into_owned()
-        };
-        let first = send(&[]);
-        assert!(first.starts_with("HTTP/1.0 200 OK"));
-        let etag_a = quoted_sha256_etag(&body_a);
-        assert!(first.contains(&format!("ETag: {etag_a}")));
-        let hit_304 = send(&[("If-None-Match", &etag_a)]);
-        assert!(hit_304.starts_with("HTTP/1.0 304 Not Modified"));
-        let hit_200 = send(&[("If-None-Match", "\"other\"")]);
-        assert!(hit_200.starts_with("HTTP/1.0 200 OK"));
-        assert!(hit_200.contains(&format!("ETag: {etag_a}")));
-        // Size change invalidates cache.
-        let body_b = vec![b'y'; 71 * 1024];
-        std::fs::write(&shard, &body_b).unwrap();
-        let etag_b = quoted_sha256_etag(&body_b);
-        let after_size = send(&[("If-None-Match", &etag_a)]);
-        assert!(after_size.starts_with("HTTP/1.0 200 OK"));
-        assert!(after_size.contains(&format!("ETag: {etag_b}")));
-        // Same-size overwrite with distinct mtime invalidates cache.
-        let body_c = vec![b'z'; 71 * 1024];
-        let old_mtime = std::fs::metadata(&shard).unwrap().modified().unwrap();
-        std::fs::write(&shard, &body_c).unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(&shard)
-            .unwrap()
-            .set_modified(old_mtime + Duration::from_secs(2))
-            .unwrap();
-        let etag_c = quoted_sha256_etag(&body_c);
-        let after_mtime = send(&[("If-None-Match", &etag_b)]);
-        assert!(after_mtime.starts_with("HTTP/1.0 200 OK"));
-        assert!(after_mtime.contains(&format!("ETag: {etag_c}")));
-        stop.store(true, Ordering::SeqCst);
-        let _ = handle.join();
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
+}
+
+pub(super) fn hash_shard(reader: &mut impl Read) -> std::io::Result<(String, u64)> {
+    let mut sink = HashWriter(Sha256::new());
+    let hashed = std::io::copy(reader, &mut sink)?;
+    sink.flush()?;
+    let digest = sink.0.finalize();
+    Ok((
+        format!(
+            "\"{}\"",
+            digest
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        ),
+        hashed,
+    ))
 }

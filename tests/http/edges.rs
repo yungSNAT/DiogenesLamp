@@ -80,6 +80,11 @@ fn ipv6_answers_wrapping_ipv4_are_judged_by_the_ipv4_address() {
         "64:ff9b::a00:1",
         "2001::1",
         "64:ff9b:1::1",
+        // Outside 2000::/3, the only global unicast space: a site-local
+        // address, an IPv4-compatible one and a multicast group.
+        "fec0::1",
+        "::808:808",
+        "ff0e::1",
     ] {
         assert_eq!(
             check(answer).unwrap_err(),
@@ -170,13 +175,18 @@ fn downloads_refuse_what_is_not_a_whole_image() {
 #[test]
 fn downloads_report_blocks_and_give_up_after_server_errors() {
     let dir = common::tmp();
-    let (client, _, _) = make_client(global, vec![Ok(FakeResponse::new(403, b"", &[]))]);
-    let result = client.download(
-        "https://images.example/a.png",
-        &dir.path().join("a.png"),
-        None,
-    );
-    assert!(matches!(result, Err(FetchError::Blocked(403))));
+    for status in [403, 567] {
+        let (client, calls, clock) =
+            make_client(global, vec![Ok(FakeResponse::new(status, b"", &[]))]);
+        let result = client.download(
+            "https://images.example/a.png",
+            &dir.path().join("a.png"),
+            None,
+        );
+        assert!(matches!(result, Err(FetchError::Blocked(s)) if s == status));
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert!(clock.sleeps().is_empty());
+    }
     let failures = (0..RETRIES)
         .map(|_| Ok(FakeResponse::new(500, b"", &[])))
         .collect();

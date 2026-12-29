@@ -29,6 +29,7 @@ use crate::storage::{
 /// Stored album text: enough for product codes, sizes and batch names.
 pub const DESCRIPTION_LIMIT: usize = 500;
 const BLOCKED_STREAK_LIMIT: u32 = 3;
+const FAILURE_STREAK_LIMIT: u32 = 10;
 const THUMB_BLOCKED_STREAK_LIMIT: u32 = 3;
 /// Distinct unparsed album links before reporting ambiguous listing coverage.
 const LAYOUT_CHANGE_MIN_LINKS: usize = 3;
@@ -259,8 +260,9 @@ fn fetch_all_stubs(
             if let Some(parent) = debug.parent() {
                 let _ = pyerr::mkdir_parents(parent);
             }
-            let _ = std::fs::write(&debug, pyerr::native_newlines(&html));
-            saved_note = format!("; saved {}", pyerr::path_str(&debug));
+            if std::fs::write(&debug, pyerr::native_newlines(&html)).is_ok() {
+                saved_note = format!("; saved {}", pyerr::path_str(&debug));
+            }
         }
         if ambiguous {
             return Err(ListingError::Message(format!(
@@ -371,6 +373,7 @@ fn scrape_into(
     })?;
     let base = source.url_str();
     let mut blocked_streak = 0;
+    let mut failure_streak = 0;
     let mut thumb_blocked_streak = 0;
     let mut thumbs_disabled = false;
 
@@ -400,13 +403,20 @@ fn scrape_into(
         .cloned()
         .collect();
     let mut stubs = stubs;
-    if options.refresh_days != 0 {
-        stubs.sort_by_key(
-            |stub| match shard.get(&stub.id).and_then(|a| a.get("updated_at")) {
-                Some(Value::Str(s)) => s.clone(),
-                _ => String::new(),
-            },
-        );
+    // Keep known failures last so they cannot block the rest of the listing.
+    // Refresh the oldest details first within each group, preserving ties.
+    let refresh = options.refresh_days != 0;
+    if refresh || !pending_failures.is_empty() {
+        stubs.sort_by_key(|stub| {
+            let updated = if refresh
+                && let Some(Value::Str(date)) = get_str(shard.get(&stub.id), "updated_at")
+            {
+                date.as_str()
+            } else {
+                ""
+            };
+            (pending_failures.contains(&stub.id), updated)
+        });
     }
     let mut scraped_since_flush = 0;
     for stub in &stubs {
@@ -505,24 +515,28 @@ fn scrape_into(
         let detail = match client.get(&album_url, Some(&base)) {
             Ok(text) => {
                 blocked_streak = 0;
+                failure_streak = 0;
                 parse_album_page(&text)
             }
-            Err(FetchError::Blocked(status)) => {
-                blocked_streak += 1;
+            Err(error) => {
                 summary.failed += 1;
                 summary.failed_ids.push(stub.id.clone());
-                if blocked_streak >= BLOCKED_STREAK_LIMIT {
+                failure_streak += 1;
+                if let FetchError::Blocked(_) = error {
+                    blocked_streak += 1;
+                    if blocked_streak >= BLOCKED_STREAK_LIMIT {
+                        summary.error = format!(
+                            "blocked: aborted after {blocked_streak} consecutive ({error})"
+                        );
+                        break;
+                    }
+                }
+                if failure_streak >= FAILURE_STREAK_LIMIT {
                     summary.error = format!(
-                        "blocked: aborted after {blocked_streak} consecutive ({})",
-                        FetchError::Blocked(status)
+                        "aborted after {failure_streak} consecutive album fetch failures ({error})"
                     );
                     break;
                 }
-                continue;
-            }
-            Err(FetchError::Fetch(_)) => {
-                summary.failed += 1;
-                summary.failed_ids.push(stub.id.clone());
                 continue;
             }
         };
@@ -638,12 +652,12 @@ fn scrape_into(
         }
     }
     // A short listing holds back the albums it misses, except those the
-    // previous short listing also missed; a blocked run confirms none.
-    let blocked = blocked_streak >= BLOCKED_STREAK_LIMIT;
+    // previous short listing also missed; an aborted run confirms none.
+    let aborted = blocked_streak >= BLOCKED_STREAK_LIMIT || failure_streak >= FAILURE_STREAK_LIMIT;
     let (absent, unconfirmed): (HashSet<String>, HashSet<String>) =
         if missing.len() < SHORT_LISTING_MIN_LOST {
             (missing, HashSet::new())
-        } else if blocked {
+        } else if aborted {
             (HashSet::new(), missing)
         } else {
             missing

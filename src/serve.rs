@@ -5,11 +5,12 @@
 //! `ThreadingHTTPServer` with `SimpleHTTPRequestHandler` (HTTP/1.0, one
 //! request per connection) and DiogenesLamp's handler overrides.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Seek, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -24,14 +25,17 @@ mod paths;
 mod request;
 mod socket;
 use handler::Handler;
+#[cfg(test)]
+use handler::hash_shard;
+pub(crate) use paths::data_target;
 pub use paths::http_date;
 #[cfg(test)]
 use paths::posix_normpath;
-use paths::{Resolved, guess_type, kept_words, parse_http_date};
+use paths::{Resolved, guess_type, kept_words, parse_http_date, unquote_path};
 use request::{handle, latin1};
 use socket::{
-    Deadline, SOCKET_READ_TIMEOUT, configure_stream, status_text, valid_host_header,
-    write_by_deadline,
+    Deadline, SOCKET_READ_TIMEOUT, configure_stream, status_text, stream_by_deadline,
+    valid_host_header, write_by_deadline,
 };
 #[cfg(test)]
 use socket::{MIN_WRITE_RATE, SOCKET_WRITE_TIMEOUT, write_allowance};
@@ -120,11 +124,21 @@ pub enum Viewer {
     Embedded,
 }
 
+struct ShardTag {
+    len: u64,
+    modified: SystemTime,
+    etag: String,
+}
+
+type ShardCache = Arc<Mutex<HashMap<PathBuf, ShardTag>>>;
+
 pub struct Server {
     listener: TcpListener,
     viewer: Viewer,
     data_dir: PathBuf,
     shutdown: Arc<AtomicBool>,
+    shard_cache: ShardCache,
+    shard_hashes: Arc<AtomicUsize>,
 }
 
 /// Bind 127.0.0.1:port (0 picks a free port).
@@ -136,6 +150,8 @@ pub fn make_server(viewer: Viewer, data_dir: &Path, port: u16) -> std::io::Resul
         viewer,
         data_dir: data_dir.to_path_buf(),
         shutdown: Arc::new(AtomicBool::new(false)),
+        shard_cache: Arc::new(Mutex::new(HashMap::new())),
+        shard_hashes: Arc::new(AtomicUsize::new(0)),
     })
 }
 
@@ -148,6 +164,10 @@ impl Server {
         self.shutdown.clone()
     }
 
+    pub fn shard_hash_count(&self) -> usize {
+        self.shard_hashes.load(Ordering::Relaxed)
+    }
+
     /// Serve until the shutdown flag is set; each request on its own thread.
     pub fn serve_forever(&self) {
         while !self.shutdown.load(Ordering::SeqCst) {
@@ -157,8 +177,17 @@ impl Server {
                     let port = self.port();
                     let viewer = self.viewer.clone();
                     let data_dir = self.data_dir.clone();
+                    let shard_cache = Arc::clone(&self.shard_cache);
+                    let shard_hashes = Arc::clone(&self.shard_hashes);
                     std::thread::spawn(move || {
-                        handle(&stream, &viewer, &data_dir, port);
+                        handle(
+                            &stream,
+                            &viewer,
+                            &data_dir,
+                            port,
+                            &shard_cache,
+                            &shard_hashes,
+                        );
                         let _ = stream.shutdown(std::net::Shutdown::Both);
                     });
                 }
@@ -492,12 +521,113 @@ mod tests {
         let port = server.local_addr().unwrap().port();
         let request = format!("GET /nope HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n");
         client.write_all(request.as_bytes()).unwrap();
-        handle(&server, &Viewer::Embedded, Path::new("."), port);
+        let shard_cache = ShardCache::default();
+        let shard_hashes = AtomicUsize::new(0);
+        handle(
+            &server,
+            &Viewer::Embedded,
+            Path::new("."),
+            port,
+            &shard_cache,
+            &shard_hashes,
+        );
         let timeout = server.write_timeout().unwrap().unwrap();
         assert!(timeout <= SOCKET_WRITE_TIMEOUT, "{timeout:?}");
         drop(server);
         let mut reply = String::new();
         client.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.0 404"), "{reply}");
+    }
+
+    #[test]
+    fn data_target_rejects_roots_drives_separators_and_escapes() {
+        let base = Path::new("data-root");
+        for rejected in [
+            "/data/%5C%5Ch%5Cs%5Cx",
+            "/data/%5C%5C.%5CD%5CT",
+            "/data/C:%5CW%5Cf",
+            "/data/C:foo",
+            "/data//etc/passwd",
+            "/data/..%2fx",
+            "/data/sub/../../outside.txt",
+            "/data/%00x",
+            "/other/x.json",
+        ] {
+            assert_eq!(data_target(base, rejected), None, "{rejected}");
+        }
+        assert_eq!(
+            data_target(base, "/data/catalog/x.json"),
+            Some(base.join("catalog").join("x.json"))
+        );
+        assert_eq!(
+            data_target(base, "/data/./catalog/x.json"),
+            Some(base.join("catalog").join("x.json"))
+        );
+        assert_eq!(
+            data_target(base, "/data/catalog//x.json"),
+            Some(base.join("catalog").join("x.json"))
+        );
+        assert_eq!(
+            data_target(base, "/data/catalog/../index.json"),
+            Some(base.join("index.json"))
+        );
+    }
+
+    #[test]
+    fn hash_shard_propagates_read_error() {
+        struct FailRead;
+        impl Read for FailRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("read failed"))
+            }
+        }
+        assert!(hash_shard(&mut FailRead).is_err());
+    }
+
+    #[test]
+    fn shard_etag_for_skips_caching_changed_or_older_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seller.json");
+        std::fs::write(&path, br#"{"v":1}"#).unwrap();
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let len = 7u64;
+        let (server, _client) = connected_pair();
+        let shard_cache = ShardCache::default();
+        let shard_hashes = AtomicUsize::new(0);
+        let handler = Handler {
+            viewer: &Viewer::Embedded,
+            data_dir: dir.path(),
+            stream: &server,
+            path: String::new(),
+            command: "GET".into(),
+            request_version: "HTTP/1.0".into(),
+            headers: Vec::new(),
+            status: 0,
+            shard_etag: None,
+            shard_cache: &shard_cache,
+            shard_hashes: &shard_hashes,
+            buffer: Vec::new(),
+            write_failed: false,
+        };
+        let mut file = std::fs::File::open(&path).unwrap();
+        assert!(
+            handler
+                .shard_etag_for(&path, &mut file, len + 1, mtime)
+                .is_some()
+        );
+        assert!(shard_cache.lock().unwrap().is_empty());
+        let expected = handler
+            .shard_etag_for(&path, &mut file, len, mtime)
+            .unwrap();
+        assert_eq!(shard_cache.lock().unwrap().len(), 1);
+        let older = mtime - Duration::from_secs(10);
+        assert!(
+            handler
+                .shard_etag_for(&path, &mut file, len, older)
+                .is_some()
+        );
+        let kept = shard_cache.lock().unwrap();
+        assert_eq!(kept.get(&path).unwrap().modified, mtime);
+        assert_eq!(kept.get(&path).unwrap().etag, expected);
     }
 }

@@ -47,7 +47,7 @@ fn snapshot_names_carry_the_utc_time() {
     let archive = snapshot(dir.path()).unwrap();
     let after = utc_stamp();
     let name = archive.file_name().unwrap().to_str().unwrap();
-    let shape = regex::Regex::new(r"^\d{8}T\d{6}-[0-9a-f]{8}\.zip$").unwrap();
+    let shape = regex::Regex::new(r"^\d{8}T\d{6}-[a-z0-9_]{8}\.zip$").unwrap();
     assert!(shape.is_match(name), "{name}");
     let stamp = &name[..15];
     assert!(
@@ -107,6 +107,84 @@ fn restore_rejects_a_snapshot_with_a_duplicate_member() {
     let before = tree(dir.path());
     assert!(restore(dir.path(), &bad).is_err());
     assert_eq!(tree(dir.path()), before);
+}
+
+#[test]
+fn restore_restores_multiple_sellers_and_backs_up_previous() {
+    let dir = common::tmp();
+    several_sellers(dir.path());
+    let archive = snapshot(dir.path()).unwrap();
+    let files = [
+        "index.json",
+        "catalog/first.json",
+        "catalog/second.json",
+        "catalog/third.json",
+    ];
+    let originals: Vec<Vec<u8>> = files
+        .iter()
+        .map(|rel| std::fs::read(dir.path().join(rel)).unwrap())
+        .collect();
+    write(&dir.path().join("catalog/first.json"), "corrupt-first");
+    write(&dir.path().join("catalog/third.json"), "corrupt-third");
+    let previous = restore(dir.path(), &archive).unwrap().unwrap();
+    for (rel, original) in files.iter().zip(&originals) {
+        assert_eq!(std::fs::read(dir.path().join(rel)).unwrap(), *original);
+    }
+    assert_eq!(
+        zip_member(&previous, "catalog/first.json"),
+        b"corrupt-first"
+    );
+    assert_eq!(
+        zip_member(&previous, "catalog/third.json"),
+        b"corrupt-third"
+    );
+    assert_eq!(diagnose(dir.path())["issues"].py_str(), "[]");
+}
+
+#[test]
+fn restore_rejects_a_snapshot_missing_an_indexed_shard() {
+    let dir = common::tmp();
+    several_sellers(dir.path());
+    let archive = snapshot(dir.path()).unwrap();
+    let bad = dir.path().join("missing-shard.zip");
+    make_zip(
+        &bad,
+        &[
+            ("index.json", zip_member(&archive, "index.json")),
+            (
+                "catalog/first.json",
+                zip_member(&archive, "catalog/first.json"),
+            ),
+            (
+                "catalog/second.json",
+                zip_member(&archive, "catalog/second.json"),
+            ),
+        ],
+    );
+    let before = tree(dir.path());
+    let err = restore(dir.path(), &bad).unwrap_err();
+    assert!(matches!(err, lamp::errors::Error::Value(_)), "{err}");
+    assert_eq!(err.to_string(), "snapshot is missing an indexed shard");
+    assert_eq!(tree(dir.path()), before);
+}
+
+#[test]
+fn restore_rejects_a_snapshot_with_no_index() {
+    let dir = common::tmp();
+    catalogue(dir.path());
+    let index = std::fs::read(dir.path().join("index.json")).unwrap();
+    let shard = std::fs::read(dir.path().join("catalog/example.json")).unwrap();
+    let bad = dir.path().join("no-index.zip");
+    make_zip(&bad, &[("catalog/example.json", shard.clone())]);
+    let err = restore(dir.path(), &bad).unwrap_err();
+    assert!(matches!(err, lamp::errors::Error::Value(_)), "{err}");
+    assert_eq!(err.to_string(), "snapshot has no index");
+    assert_eq!(std::fs::read(dir.path().join("index.json")).unwrap(), index);
+    assert_eq!(
+        std::fs::read(dir.path().join("catalog/example.json")).unwrap(),
+        shard
+    );
+    assert!(!dir.path().join("snapshots").exists());
 }
 
 #[test]

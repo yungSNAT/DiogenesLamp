@@ -316,3 +316,14 @@ fn download_into(dir: &std::path::Path, response: FakeResponse, name: &str) -> b
         .download("https://images.example/thumb.png", &dir.join(name), None)
         .unwrap()
 }
+
+#[test]
+fn rate_limiter_clamps_tiny_rps_without_panicking() {
+    let clock = Arc::new(FakeClock::default());
+    let limiter = RateLimiter::new(1e-20, 1.0, &[], clock.clone());
+    limiter.wait("h");
+    limiter.wait("h");
+    let sleeps = clock.sleeps();
+    assert_eq!(sleeps.len(), 1);
+    assert!(sleeps[0].is_finite() && sleeps[0] > 0.0 && sleeps[0] <= 1e18);
+}

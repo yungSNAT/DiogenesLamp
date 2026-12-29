@@ -218,3 +218,112 @@ test("marketplace identity comes from the validated host, never the stored label
     { platform: "taobao", url: "https://item.taobao.com/item.htm?id=5" },
     { platform: "weidian", url: "https://weidian.com/item.html?itemID=5" }] })), null);
 });
+
+test("fast-path URL parsing, fastNfkc and dupKey match reference URL/NFKC rules on edge inputs", () => {
+  const {fastNfkc, marketplaceItem, SHORTLINK_HOSTS} = require(path.join(__dirname, "..", "..", "viewer", "dedup.js"));
+  const refItem = raw => {
+    if (typeof raw !== "string") return null;
+    let url;
+    try { url = new URL(raw); } catch { return null; }
+    const h = url.hostname.toLowerCase();
+    const isHost = base => h === base || h.endsWith("." + base);
+    const platform = isHost("taobao.com") ? "taobao" : isHost("tmall.com") ? "tmall"
+      : isHost("weidian.com") ? "weidian" : isHost("1688.com") ? "1688" : null;
+    if (!platform) return null;
+    const ids = new Set();
+    for (const [k, v] of url.searchParams) {
+      const kl = k.toLowerCase();
+      if (v && (kl === "id" || kl === "itemid")) ids.add(v);
+    }
+    if (platform === "1688") {
+      const offer = /^\/offer\/([0-9]+)\.html$/.exec(url.pathname)?.[1];
+      if (offer) ids.add(offer);
+    }
+    if (ids.size !== 1) return null;
+    const id = ids.values().next().value;
+    return /^[0-9]{1,24}$/.test(id) ? {platform, id} : null;
+  };
+  const refKeys = raw => {
+    const out = new Set();
+    const item = refItem(raw);
+    if (item) { out.add(`${item.platform}:${item.id}`); return out; }
+    try {
+      const url = new URL(raw);
+      if (SHORTLINK_HOSTS.includes(url.hostname) && url.pathname.length > 1) out.add(`url:${url.hostname}${url.pathname}`);
+    } catch { /* ignore */ }
+    return out;
+  };
+  for (const url of [
+    "https://item.taobao.com/item.htm?id=123456",
+    "https://item.taobao.com/item.htm?id=123456&spm=a21n57",
+    "https://item.taobao.com/item.htm?id=123456&id=123456",
+    "https://item.taobao.com/item.htm?id=123456&id=654321",
+    "https://item.taobao.com/item.htm?id=123456&%69d=654321",
+    "https://ITEM.TAOBAO.COM/item.htm?id=123456",
+    "https://user:pass@item.taobao.com/item.htm?id=123456",
+    "https://weidian.com/item.html?itemID=7652831688&wfr=c",
+    "https://weidian.com/item.html?itemID=7652831688&id=123",
+    "https://detail.1688.com/offer/691234567890.html",
+    "https://detail.1688.com/offer/691234567890.html?id=123",
+    "https://detail.1688.com/offer/1234567890123456789012345.html",
+    "https://m.tb.cn/h.ABC123?sm=xyz#frag",
+    "https://m.tb.cn/h.abc/def",
+    "https://m.tb.cn/h.abc/../def",
+    "https://m.tb.cn/h.abc%20def",
+    "https://m.tb.cn/.",
+    "https://m.tb.cn/..",
+    "https://m.tb.cn//h.abc",
+    "https://k.youshop10.com/AbCd1234",
+    "https://evil-taobao.com/item.htm?id=123",
+  ]) {
+    assert.deepEqual(marketplaceItem(url), refItem(url), url);
+    assert.deepEqual(itemKeys([{url}]), refKeys(url), url);
+  }
+  for (const s of ["Plain ASCII 123!", "ＡＢＣ", "￥450", "ﬁle", "e\u0301clair", "重磅卫衣"]) {
+    assert.equal(fastNfkc(s), s.normalize("NFKC"), s);
+    assert.equal(normTitle(s), s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), s);
+  }
+  const single = album({links: [{url: "https://item.taobao.com/item.htm?id=42"}]});
+  assert.equal(dupKey(single, itemKeys(single.links)), dupKey(single));
+});
+
+test("newestListings handles >15-digit IDs, leading zeros, timezone offsets, invalid dates and cached published_ms", () => {
+  const {newestListings} = require(path.join(__dirname, "..", "..", "viewer", "dedup.js"));
+  const {publishedMs} = require(path.join(__dirname, "..", "..", "viewer", "age.js"));
+  const rows = [
+    {id: "999999999999999999999998", seller: "a", dup_key: "i:weidian:1", links: [], date_published: "2026-10-07T01:00:00+12:00"},
+    {id: "999999999999999999999999", seller: "b", dup_key: "i:weidian:1", links: [], date_published: "2026-10-07T01:00:00+12:00"},
+    {id: "9007199254740991", seller: "a", dup_key: "i:weidian:2", links: [], date_published: "2026-05-01"},
+    {id: "9007199254740992", seller: "b", dup_key: "i:weidian:2", links: [], date_published: "2026-05-01"},
+    {id: "0000000000000001", seller: "a", dup_key: "i:weidian:3", links: [], date_published: "2026-02-31"},
+    {id: "2", seller: "b", dup_key: "i:weidian:3", links: [], date_published: "0000-01-01"},
+    {id: "100", seller: "a", dup_key: "i:weidian:4", links: [], date_published: "", published_ms: publishedMs({id: "100"})},
+    {id: "200", seller: "b", dup_key: "i:weidian:4", links: [], date_published: "", published_ms: publishedMs({id: "200"})},
+    {id: "abc", seller: "a", dup_key: "i:weidian:5", links: [], date_published: ""},
+    {id: "10", seller: "b", dup_key: "i:weidian:5", links: [], date_published: ""},
+  ];
+  const res = newestListings(rows);
+  assert.deepEqual(res.albums.map(a => a.id), ["999999999999999999999999", "9007199254740992", "2", "200", "abc"]);
+  assert.deepEqual(res.aliases, {
+    "999999999999999999999998": "999999999999999999999999",
+    "9007199254740991": "9007199254740992",
+    "0000000000000001": "2",
+    "100": "200",
+    "10": "abc",
+  });
+});
+
+test("dupKey stays safe when passed directly to Array.prototype.map", () => {
+  const rows = [
+    album({ id: "1", seller: "one", links: [{ url: "https://weidian.com/item.html?itemID=7" }] }),
+    album({ id: "2", seller: "one", links: [{ url: "https://item.taobao.com/item.htm?id=42" }] }),
+    album({ id: "3", seller: "one", title: "Long Product Name ss26 brown", links: [] }),
+    album({ id: "4", seller: "one", title: null, links: [] }),
+  ];
+  assert.deepEqual(rows.map(dupKey), [
+    "i:weidian:7",
+    "i:taobao:42",
+    "t:one:longproductnamess26brown",
+    null,
+  ]);
+});
