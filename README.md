@@ -9,14 +9,25 @@
 
 <div align="center">
 
-[![CI passing](.github/assets/badges/ci.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml?query=branch%3Amain) [![Codecov 100%](.github/assets/badges/codecov.svg)](https://app.codecov.io/gh/yungSNAT/DiogenesLamp/tree/main) [![Mutation score for date estimates, 23 of 23 on 13 December 2026](.github/mutation-score/badge.svg)](.github/mutation-score/report.md)<br>
-[![SonarCloud quality gate passed](.github/assets/badges/quality-gate.svg)](https://sonarcloud.io/summary/new_code?id=yungSNAT_diogenes-lamp) [![Codacy A](.github/assets/badges/codacy.svg)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard) [![reliability A](.github/assets/badges/reliability.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![maintainability A](.github/assets/badges/maintainability.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp) [![security A](.github/assets/badges/security.svg)](https://sonarcloud.io/summary/overall?id=yungSNAT_diogenes-lamp)<br>
-[![CodeQL passing](.github/assets/badges/codeql.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) [![OSV-Scanner passing](.github/assets/badges/osv.svg)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) [![Scorecard 7.1/10](.github/assets/badges/scorecard.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) [![OpenSSF 48% in progress](.github/assets/badges/best-practices.svg)](https://www.bestpractices.dev/projects/18513) [![dependencies up to date](.github/assets/badges/dependencies.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
-[![SLSA provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations) [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search) [![release v0.1.8](.github/assets/badges/release.svg)](https://github.com/yungSNAT/DiogenesLamp/releases/latest) [![rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml) [![licence Apache-2.0](.github/assets/badges/licence.svg)](#licence)
+[![CI](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml)
+[![Codecov](https://codecov.io/gh/yungSNAT/DiogenesLamp/graph/badge.svg)](https://codecov.io/gh/yungSNAT/DiogenesLamp)
+[![Mutation score (date estimates)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2FDiogenesLamp%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
+[![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=yungSNAT_diogenes-lamp)
+[![Codacy code quality](https://app.codacy.com/project/badge/Grade/3de7440d2dda4e43b89f2448054afccb)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard)<br>
+[![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations)
+[![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/yungSNAT/DiogenesLamp.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18513/badge)](https://www.bestpractices.dev/projects/18513)
+[![CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml)
+[![OSV-Scanner](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml)
+[![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search)
+[![dependency status](https://deps.rs/repo/github/yungSNAT/DiogenesLamp/status.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
+[![release](https://badgen.net/github/release/yungSNAT/DiogenesLamp/stable?label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
+[![rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml)
+[![licence Apache-2.0](.github/assets/badges/licence.svg)](#licence)
 
 <sub>Results checked on 23 December 2026. Each badge links to its source.</sub>
 
-[Install](#install) · [Use](#use) · [Data](#data) · [Diagnostics](#diagnostics-and-recovery) · [Covers](#cached-covers-and-visual-suggestions) · [Politeness](#politeness-and-scope) · [Alternatives](#when-to-choose-something-else) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
+[Install](#install) · [Use](#use) · [Data](#data) · [Diagnostics](#diagnostics-and-recovery) · [Covers](#cached-covers-and-visual-suggestions) · [Politeness](#politeness-and-scope) · [Alternatives](#when-to-choose-something-else) · [FAQ](#frequently-asked-questions) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
 </div>
 
@@ -35,13 +46,20 @@
 
 </details>
 
-DiogenesLamp lets you browse any Yupoo catalogue locally as one fast, searchable, infinite-scroll page.
+DiogenesLamp is a free command-line tool for searching Yupoo seller catalogues on your own computer. It is for people who follow several Yupoo sellers and want every album on one fast, searchable, infinite-scroll page.
 
 Yupoo seller catalogues paginate every 20 or so albums and load slowly. DiogenesLamp
 scrapes the album covers, titles and any taobao, tmall or weidian purchase links into
 a local index once, then serves a single page where the whole catalogue, across all
 your sellers, scrolls, searches and filters locally. Clicking an item opens the
 original Yupoo album for the detail photos.
+
+- It filters every seller at once by price, category, posting age and more.
+- After a scrape, the viewer makes no request beyond your machine.
+- It reads public pages only, at no more than 1 request a second for each seller
+  by default, so the first scrape is [slow by design](#politeness-and-scope).
+- It runs on Linux, macOS and Windows, on x86-64 or Arm64, with signed build
+  provenance and an Apache-2.0 licence. `lamp demo` shows it with sample albums.
 
 <p align="center">
   <img src="docs/images/viewer.png" width="100%" alt="DiogenesLamp with search, seller, category, age and sort filters above a grid of sample albums. Each card shows a two-colour cover or the album title, plus seller and price details.">
@@ -461,8 +479,8 @@ fetched.
 ## When to choose something else
 
 DiogenesLamp suits you if you already know the sellers you follow and want
-their whole catalogues on one page on your own machine. Other tools fit other
-needs:
+their whole catalogues on one page on your own machine. It is run from a
+terminal. Other tools fit other needs:
 
 - **Search sellers you have not collected, with nothing to install:** a
   comparable hosted search across Yupoo stores, with sizes, prices in euros and
@@ -472,6 +490,40 @@ needs:
   a comparable local tool ranks listings by how closely their photos match and
   translates titles. It needs uv, Node.js and Chrome, and uses an AI provider
   you connect for its photo checks and translation.
+- **Albums behind a login or password:** open them on Yupoo. DiogenesLamp reads
+  public pages only.
+
+## Frequently asked questions
+
+### How do I search several Yupoo sellers at once?
+
+Put their links in a text file, then run `lamp import`, `lamp scrape` and
+`lamp serve`. The viewer opens with every seller's albums on one page that you
+can search, sort and filter.
+
+### Does DiogenesLamp download every photo?
+
+No, it saves album covers and metadata only. Clicking an item opens the
+original Yupoo album for the detail photos.
+
+### Can I find a Yupoo album from a photo?
+
+Yes, if the album is in your index and its cover is the same picture.
+`lamp find-photo` matches resized, recompressed or slightly brightened copies,
+and `--crop-tolerant` adds many cropped ones. It does not match a different
+shot of the same item.
+
+### Does it track new albums and price changes?
+
+Yes, a [scheduled scrape](#refresh-on-a-schedule) with `--notify` passes new and
+changed albums to a command you choose. The [alert recipes](#alerts) cover ntfy,
+Telegram and email.
+
+### Can I browse the catalogue on my phone?
+
+Yes, `lamp export --site` writes a static copy to put on a web host your phone
+can reach. Anyone who can open that address can read the catalogue, so choose a
+host only you can reach.
 
 ## Development
 
