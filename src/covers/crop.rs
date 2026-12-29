@@ -201,11 +201,12 @@ pub(crate) fn trim_borders(w: usize, h: usize, luma: &[u8]) -> (usize, usize, us
 }
 
 /// Summed-area table over an 8-bit luma buffer for O(1) sub-window area means.
-/// Peak allocation is `(w + 1) * (h + 1) * 8` bytes (~153 MiB at `MAX_PIXELS`
-/// = 20_000_000); `u64` is required because `20_000_000 * 255 > u32::MAX`.
+/// Peak allocation is `(w + 1) * (h + 1) * 4` bytes. Wrapping `u32` arithmetic
+/// is exact because `src/covers.rs` caps inputs at 20 megapixels (8,192 max
+/// side), so each 1/32 cell sums far less than `u32::MAX`.
 struct Sat {
     stride: usize,
-    data: Vec<u64>,
+    data: Vec<u32>,
 }
 
 const CELL_SCALE: u64 = 1 << 12;
@@ -234,15 +235,15 @@ fn cos_term(u: usize, x: usize) -> i64 {
 impl Sat {
     fn new(w: usize, h: usize, luma: &[u8]) -> Self {
         let stride = w + 1;
-        let mut data = vec![0u64; stride * (h + 1)];
+        let mut data = vec![0u32; stride * (h + 1)];
         for y in 0..h {
-            let mut row_sum = 0u64;
+            let mut row_sum = 0u32;
             let src = &luma[y * w..(y + 1) * w];
             let prev = y * stride;
             let curr = (y + 1) * stride;
             for x in 0..w {
-                row_sum += u64::from(src[x]);
-                data[curr + x + 1] = data[prev + x + 1] + row_sum;
+                row_sum = row_sum.wrapping_add(u32::from(src[x]));
+                data[curr + x + 1] = data[prev + x + 1].wrapping_add(row_sum);
             }
         }
         Self { stride, data }
@@ -258,9 +259,12 @@ impl Sat {
             for gx in 0..32 {
                 let sx0 = x0 + (gx * cw) / 32;
                 let sx1 = (x0 + ((gx + 1) * cw) / 32).max(sx0 + 1);
-                let sum = self.data[r1 + sx1] + self.data[r0 + sx0]
-                    - self.data[r0 + sx1]
-                    - self.data[r1 + sx0];
+                let sum = u64::from(
+                    self.data[r1 + sx1]
+                        .wrapping_add(self.data[r0 + sx0])
+                        .wrapping_sub(self.data[r0 + sx1])
+                        .wrapping_sub(self.data[r1 + sx0]),
+                );
                 let area = ((sx1 - sx0) * (sy1 - sy0)) as u64;
                 out[gy * 32 + gx] = ((sum * CELL_SCALE + area / 2) / area) as i64;
             }
@@ -532,4 +536,73 @@ pub fn min_crop_score(
         );
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn direct_32x32(
+        w: usize,
+        luma: &[u8],
+        x0: usize,
+        y0: usize,
+        cw: usize,
+        ch: usize,
+    ) -> [i64; 32 * 32] {
+        let mut out = [0i64; 32 * 32];
+        for gy in 0..32 {
+            let sy0 = y0 + (gy * ch) / 32;
+            let sy1 = (y0 + ((gy + 1) * ch) / 32).max(sy0 + 1);
+            for gx in 0..32 {
+                let sx0 = x0 + (gx * cw) / 32;
+                let sx1 = (x0 + ((gx + 1) * cw) / 32).max(sx0 + 1);
+                let mut sum = 0u64;
+                for sy in sy0..sy1 {
+                    for &p in &luma[sy * w + sx0..sy * w + sx1] {
+                        sum += u64::from(p);
+                    }
+                }
+                let area = ((sx1 - sx0) * (sy1 - sy0)) as u64;
+                out[gy * 32 + gx] = ((sum * CELL_SCALE + area / 2) / area) as i64;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn wrapping_u32_sat_matches_direct_cell_sums() {
+        let (w, h) = (96usize, 80usize);
+        let luma: Vec<u8> = (0..w * h)
+            .map(|i| (((i % w) * 13 + (i / w) * 29 + i / 7) % 256) as u8)
+            .collect();
+        let sat = Sat::new(w, h, &luma);
+        for &(xp, yp, wp, hp) in &WINDOWS {
+            let x0 = (w * xp) / 1000;
+            let y0 = (h * yp) / 1000;
+            let cw = ((w * wp) / 1000).max(1).min(w - x0);
+            let ch = ((h * hp) / 1000).max(1).min(h - y0);
+            assert_eq!(
+                sat.downsample_32x32(x0, y0, cw, ch),
+                direct_32x32(w, &luma, x0, y0, cw, ch)
+            );
+        }
+        // Small windows below 32 px exercise the `.max(sy0 + 1)` / `.max(sx0 + 1)` clamps.
+        for (x0, y0, cw, ch) in [(0, 0, 16, 16), (10, 12, 17, 23)] {
+            assert_eq!(
+                sat.downsample_32x32(x0, y0, cw, ch),
+                direct_32x32(w, &luma, x0, y0, cw, ch)
+            );
+        }
+        // Adding any constant offset mod 2^32 leaves every cell difference exact.
+        let mut shifted = sat;
+        let offset = u32::MAX - 500;
+        for v in &mut shifted.data {
+            *v = v.wrapping_add(offset);
+        }
+        assert_eq!(
+            shifted.downsample_32x32(0, 0, w, h),
+            direct_32x32(w, &luma, 0, 0, w, h)
+        );
+    }
 }

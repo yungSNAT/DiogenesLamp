@@ -6,7 +6,6 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::covers::{cover_facts, resize_cover};
 use crate::errors::{Error, Result, value};
 use crate::locking::CatalogueLock;
 use crate::pyerr::{self, Call};

@@ -42,7 +42,20 @@ fn cover_conversion_is_bounded_oriented_and_resumable() {
     let dir = common::tmp();
     catalogue(dir.path());
     let cover = dir.path().join("thumbs/example/123.jpg");
-    let jpeg = common::jpeg_with_orientation(1600, 800, 6);
+    // Use a textured oriented JPEG so cover_hash and cover_crop_hash are non-trivial.
+    let img = image::RgbImage::from_fn(1600, 800, |x, y| {
+        let r = (x * 255 / 1600) as u8;
+        let g = (y * 255 / 800) as u8;
+        let b = if x < 900 && y < 450 { 240 } else { 20 };
+        image::Rgb([r, g, b])
+    });
+    let jpeg = common::with_orientation(
+        &common::encode(
+            &image::DynamicImage::ImageRgb8(img),
+            image::ImageFormat::Jpeg,
+        ),
+        6,
+    );
     write(&cover, &jpeg);
     let result = prepare_covers(dir.path(), 1).unwrap();
     assert!(
@@ -69,10 +82,18 @@ fn cover_conversion_is_bounded_oriented_and_resumable() {
     ));
     assert_eq!(facts["thumb_version"].py_str().len(), 24);
     let stored = read_json(&dir.path().join("catalog/example.json"));
-    assert_eq!(
-        obj(&obj(&stored)["albums"].as_array().unwrap()[0])["thumb_version"].py_str(),
-        facts["thumb_version"].py_str()
+    let stored_album = obj(&obj(&stored)["albums"].as_array().unwrap()[0]);
+    let cover_hash = facts["cover_hash"].py_str();
+    let crop_hash = facts["cover_crop_hash"].py_str();
+    assert_eq!(cover_hash.len(), 16);
+    assert_ne!(cover_hash, "0000000000000000");
+    assert!(
+        !crop_hash.is_empty() && crop_hash.bytes().any(|b| b != b'0'),
+        "expected non-zero crop hash for textured cover"
     );
+    for key in ["thumb_version", "cover_hash", "cover_crop_hash"] {
+        assert_eq!(stored_album[key].py_str(), facts[key].py_str(), "{key}");
+    }
 }
 
 #[test]
