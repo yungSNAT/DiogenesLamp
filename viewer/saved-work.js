@@ -739,7 +739,7 @@ workEl("find-photo").addEventListener("change", async event => {
     const tagged = matched.length - full;
     const found = matched.length === 1 ? "1 loaded album has" : `${matched.length} loaded albums have`;
     actionStatus(matched.length ? `${found} a cover like the photo; ${tagged} tagged ${tag}` +
-      (full ? `, ${full} not: they already carry 20 tags.` : ".") + ` Closest: ${matched[0].title} (${distance(matched[0])}/64 differences)` +
+      (full ? `, ${full} not: they already carry 20 tags.` : ".") + ` Closest: ${matched[0].title.trim() || "Album " + matched[0].id} (${distance(matched[0])}/64 differences)` +
       (matched[1] ? `, then ${distance(matched[1])}/64` : "") + ". A similar cover can be a different item." :
       "No loaded album has a cover like the photo.");
     if (tagged) useFilters({...state.view.filters, tag});

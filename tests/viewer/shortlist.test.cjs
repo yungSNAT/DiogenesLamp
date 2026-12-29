@@ -842,7 +842,7 @@ test("a photo is sent to lamp serve, its matches are tagged and shown, and a ref
 test("a photo search shows it is running, keeps only the latest photo's reply and refuses a reply that is not a report", async () => {
   const album = id => ({ id, seller: "one", title: `Album ${id}`, thumb: "", album_url: `https://one.x.yupoo.com/albums/${id}`, links: [], history: [] });
   const errors = [];
-  const { context, el } = createSavedWorkHarness({ albums: [album("11"), album("12")], onSavedDataError: msg => errors.push(msg) });
+  const { context, el } = createSavedWorkHarness({ albums: [album("11"), { ...album("12"), title: " " }], onSavedDataError: msg => errors.push(msg) });
   const report = ids => ({ ok: true, async json() { return { matches: ids.map(id => ({ id, distance: id === "12" ? 1 : 5 })) }; } });
   const pending = [];
   const shown = [];
