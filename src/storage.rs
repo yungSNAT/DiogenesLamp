@@ -173,8 +173,7 @@ pub fn write_shard(data_dir: &Path, seller: &str, albums: &Shard) -> Result<()> 
         pyjson::write_map_compact(&mut out, album);
     }
     out.push_str("]}");
-    let body = pyerr::native_newlines(&out);
-    atomic_write_str(&shard_path(data_dir, seller)?, &body)
+    atomic_write_str(&shard_path(data_dir, seller)?, &out)
 }
 
 /// Facts about the album itself: once captured they stay captured.

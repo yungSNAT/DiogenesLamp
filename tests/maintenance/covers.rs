@@ -69,10 +69,10 @@ fn cover_conversion_is_bounded_oriented_and_resumable() {
     ));
     assert_eq!(facts["thumb_version"].py_str().len(), 24);
     let stored = read_json(&dir.path().join("catalog/example.json"));
-    assert_eq!(
-        obj(&obj(&stored)["albums"].as_array().unwrap()[0])["thumb_version"].py_str(),
-        facts["thumb_version"].py_str()
-    );
+    let stored_album = obj(&obj(&stored)["albums"].as_array().unwrap()[0]);
+    for key in ["thumb_version", "cover_hash", "cover_crop_hash"] {
+        assert_eq!(stored_album[key].py_str(), facts[key].py_str(), "{key}");
+    }
 }
 
 #[test]

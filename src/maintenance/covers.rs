@@ -10,6 +10,7 @@ use super::*;
 use crate::covers::{PreparedCover, prepare_cover};
 
 const MAX_COVER_WORKERS: usize = 4;
+const MAX_COVER_WAVE: usize = 64;
 
 fn run_cover_batch_with<T: Send>(
     paths: &[PathBuf],
@@ -109,10 +110,10 @@ fn process_shard_covers(
             continue;
         }
         let canonical = pyerr::resolve(&path);
-        if !seen_paths.insert(canonical.clone()) {
+        if batch_indices.len() >= MAX_COVER_WAVE || !seen_paths.insert(canonical.clone()) {
             // Flush prior unique wave so duplicate thumb paths (and symlink
-            // aliases) stay ordered.
-            changed |= flush_cover_wave(albums, &batch_indices, &batch_paths, counters)?;
+            // aliases) stay ordered and buffered facts stay bounded.
+            changed |= flush_cover_wave(albums, &batch_indices, &batch_paths, counters);
             batch_indices.clear();
             batch_paths.clear();
             seen_paths.clear();
@@ -123,7 +124,7 @@ fn process_shard_covers(
         batch_indices.push(idx);
         batch_paths.push(path);
     }
-    changed |= flush_cover_wave(albums, &batch_indices, &batch_paths, counters)?;
+    changed |= flush_cover_wave(albums, &batch_indices, &batch_paths, counters);
     Ok(changed)
 }
 
@@ -132,17 +133,16 @@ fn flush_cover_wave(
     indices: &[usize],
     paths: &[PathBuf],
     counters: &mut BatchCounters,
-) -> Result<bool> {
+) -> bool {
     if indices.is_empty() {
-        return Ok(false);
+        return false;
     }
     let mut changed = false;
     let results = run_cover_batch(paths);
     counters.processed += indices.len() as i128;
-    let mut pending = indices.iter().copied().zip(results).peekable();
-    for (idx, value) in albums.iter_mut().enumerate() {
-        if pending.peek().is_some_and(|(target, _)| *target == idx)
-            && let (Some((_, Some(res))), Some(album)) = (pending.next(), value.as_object_mut())
+    for (idx, res) in indices.iter().copied().zip(results) {
+        if let (Some(res), Some(album)) =
+            (res, albums.get_mut(idx).and_then(Value::as_object_mut))
         {
             match res {
                 Ok(prep) => {
@@ -159,7 +159,7 @@ fn flush_cover_wave(
             }
         }
     }
-    Ok(changed)
+    changed
 }
 
 fn has_valid_crop_hash(album: &Map) -> bool {
