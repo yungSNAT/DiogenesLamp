@@ -51,7 +51,10 @@ fn cover_conversion_is_bounded_oriented_and_resumable() {
         ])
     });
     let jpeg = common::with_orientation(
-        &common::encode(&image::DynamicImage::ImageRgb8(img), image::ImageFormat::Jpeg),
+        &common::encode(
+            &image::DynamicImage::ImageRgb8(img),
+            image::ImageFormat::Jpeg,
+        ),
         6,
     );
     write(&cover, &jpeg);
@@ -81,8 +84,14 @@ fn cover_conversion_is_bounded_oriented_and_resumable() {
     assert_eq!(facts["thumb_version"].py_str().len(), 24);
     let stored = read_json(&dir.path().join("catalog/example.json"));
     let stored_album = obj(&obj(&stored)["albums"].as_array().unwrap()[0]);
-    assert!(!facts["cover_crop_hash"].py_str().is_empty());
-    assert_ne!(facts["cover_hash"].py_str(), "0000000000000000");
+    let cover_hash = facts["cover_hash"].py_str();
+    let crop_hash = facts["cover_crop_hash"].py_str();
+    assert_eq!(cover_hash.len(), 16);
+    assert_ne!(cover_hash, "0000000000000000");
+    assert!(
+        !crop_hash.is_empty() && crop_hash.bytes().any(|b| b != b'0'),
+        "expected non-zero crop hash for textured cover"
+    );
     for key in ["thumb_version", "cover_hash", "cover_crop_hash"] {
         assert_eq!(stored_album[key].py_str(), facts[key].py_str(), "{key}");
     }

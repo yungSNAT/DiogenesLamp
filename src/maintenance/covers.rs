@@ -78,11 +78,18 @@ struct BatchCounters {
 
 fn process_shard_covers(
     root: &Path,
-    albums: &mut [Value],
+    shard: &mut Value,
     remaining: i128,
     counters: &mut BatchCounters,
     on_first_touch: &mut dyn FnMut() -> Result<()>,
 ) -> Result<bool> {
+    let Some(albums) = shard
+        .as_object_mut()
+        .and_then(|m| m.get_mut("albums"))
+        .and_then(Value::as_array_mut)
+    else {
+        return Ok(false);
+    };
     let mut changed = false;
     let mut batch_indices: Vec<usize> = Vec::new();
     let mut batch_paths: Vec<PathBuf> = Vec::new();
@@ -197,22 +204,20 @@ fn prepare_covers_within(root: &Path, limit: i128, max_metadata_bytes: u64) -> R
         let before_shard_len = stat_len(&shard_path)?;
         let mut shard = read_metadata(&shard_path, &relative)?;
         let remaining = limit - counters.processed;
-        let mut changed = false;
-        for albums in shard
-            .as_object_mut()
-            .and_then(|m| m.get_mut("albums"))
-            .and_then(Value::as_array_mut)
-        {
-            let mut ensure_snapshot = || -> Result<()> {
-                if snapshot_path.is_none() {
-                    snapshot_path = Some(snapshot_inner(root, true)?);
-                    total_bytes = metadata_files_sized(root)?.1;
-                }
-                Ok(())
-            };
-            changed =
-                process_shard_covers(root, albums, remaining, &mut counters, &mut ensure_snapshot)?;
-        }
+        let mut ensure_snapshot = || -> Result<()> {
+            if snapshot_path.is_none() {
+                snapshot_path = Some(snapshot_inner(root, true)?);
+                total_bytes = metadata_files_sized(root)?.1;
+            }
+            Ok(())
+        };
+        let changed = process_shard_covers(
+            root,
+            &mut shard,
+            remaining,
+            &mut counters,
+            &mut ensure_snapshot,
+        )?;
         if changed {
             if let Some(map) = shard.as_object_mut() {
                 map.insert("schema_version".into(), Value::Int(1));
@@ -494,14 +499,42 @@ mod tests {
             missing_covers: 0,
             errors: Vec::new(),
         };
-        assert!(!flush_cover_wave(
-            &mut [Value::Null],
-            &[0],
-            &[PathBuf::from("nonexistent")],
-            &mut counters,
-        ));
+        let mut albums = [Value::Null];
+        assert!(
+            !flush_cover_wave(
+                &mut albums,
+                &[0],
+                &[PathBuf::from("nonexistent")],
+                &mut counters,
+            ),
+            "non-object entry should report no shard change"
+        );
         assert_eq!(counters.processed, 1);
-        assert!(counters.errors.is_empty());
+        assert_eq!(counters.resized, 0);
+        assert_eq!(counters.before_bytes, 0);
+        assert_eq!(counters.after_bytes, 0);
+        assert_eq!(counters.missing_covers, 0);
+        assert!(
+            counters.errors.is_empty(),
+            "non-object entry should not record cover errors"
+        );
+        assert!(
+            matches!(albums[0], Value::Null),
+            "non-object entry should remain unchanged"
+        );
+        let mut empty_shard = Value::Null;
+        let mut noop = || Ok(());
+        assert!(
+            !process_shard_covers(
+                Path::new("."),
+                &mut empty_shard,
+                1,
+                &mut counters,
+                &mut noop
+            )
+            .unwrap(),
+            "shard without albums array should be a no-op"
+        );
     }
 
     #[test]
