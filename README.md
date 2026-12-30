@@ -11,16 +11,16 @@
 
 [![CI](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/ci.yml)
 [![Codecov](https://codecov.io/gh/yungSNAT/DiogenesLamp/graph/badge.svg)](https://codecov.io/gh/yungSNAT/DiogenesLamp)
-[![Mutation score (date estimates)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2FDiogenesLamp%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
+[![Mutation score (date estimates)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FyungSNAT%2FDiogenesLamp%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)<br>
 [![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_diogenes-lamp&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=yungSNAT_diogenes-lamp)
-[![Codacy code quality](https://app.codacy.com/project/badge/Grade/3de7440d2dda4e43b89f2448054afccb)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard)<br>
+[![Codacy code quality](https://app.codacy.com/project/badge/Grade/3de7440d2dda4e43b89f2448054afccb)](https://app.codacy.com/gh/yungSNAT/DiogenesLamp/dashboard)
+[![CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml)
+[![dependency status](https://deps.rs/repo/github/yungSNAT/DiogenesLamp/status.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
 [![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations)
 [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/yungSNAT/DiogenesLamp.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18513/badge)](https://www.bestpractices.dev/projects/18513)
-[![CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml)
 [![OSV-Scanner](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml)
-[![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search)
-[![dependency status](https://deps.rs/repo/github/yungSNAT/DiogenesLamp/status.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
+[![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search)<br>
 [![release](https://badgen.net/github/release/yungSNAT/DiogenesLamp/stable?label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
 [![rust 1.99+](.github/assets/badges/rust.svg)](rust-toolchain.toml)
 [![licence Apache-2.0](.github/assets/badges/licence.svg)](#licence)
