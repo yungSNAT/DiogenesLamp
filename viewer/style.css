@@ -490,7 +490,7 @@ button:hover { border-color: var(--ink); }
 .work-tools > *, .preview-layout > * { min-width: 0; }
 .work-tools .tool-help { flex-basis: 100%; margin: 0; color: var(--ink-2); }
 #price-error, #persistence-note { color: var(--accent); }
-#persistence-note, #action-status { padding: 8px 12px; margin: 0; border-bottom: 1px solid var(--rule); }
+#persistence-note, #action-status { padding: 8px 12px; margin: 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .preview-open { overflow: hidden; }
 #album-preview {
   width: min(1000px, 94vw); max-width: 100vw; max-height: 92dvh;
