@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Linux builds for musl now allocate memory with mimalloc 3.7.3.
 - **Find albums by photo** names the closest match with its difference out of 64 and the next one's, and says that a similar cover can be a different item.
 
 ## 0.1.9 (2026-12-30)
