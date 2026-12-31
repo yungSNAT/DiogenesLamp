@@ -73,7 +73,7 @@ strip = true
 # musl's default allocator is slower on allocation-heavy HTML, JSON and image
 # workloads; use mimalloc on musl targets only, without transparent huge pages.
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1", features = ["no_thp"] }
+mimalloc = { version = "3.7.3", features = ["no_thp"] }
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = { version = "0.4.6", default-features = false, features = ["iterator"] }
