@@ -41,21 +41,11 @@ static PRICE_PATTERNS: LazyLock<[(Marker, Regex); 6]> = LazyLock::new(|| {
 
 /// Whole yuan, rounded half up, within the catalogue range 10..=99999.
 fn cny_amount(raw: &str) -> Option<i64> {
-    let raw = raw.replace(',', "");
-    let (int_part, frac) = raw.split_once('.').unwrap_or((&raw, ""));
-    let int_part = int_part.trim_start_matches('0');
-    if int_part.len() > 6 {
-        return None;
-    }
-    let mut amount: i64 = if int_part.is_empty() {
-        0
-    } else {
-        int_part.parse().ok()?
-    };
-    if frac.bytes().next().is_some_and(|d| d >= b'5') {
-        amount += 1;
-    }
-    (10..=99999).contains(&amount).then_some(amount)
+    let (whole, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+    let yuan = whole.replace(',', "").parse::<u32>().ok()?;
+    let round_up = fraction.bytes().next().is_some_and(|d| d >= b'5');
+    let amount = i64::from(yuan) + i64::from(round_up);
+    (10..=99_999).contains(&amount).then_some(amount)
 }
 
 struct Price<'a> {
@@ -371,11 +361,11 @@ mod tests {
                 "{\"amount\": 180, \"token\": \"\u{a5}180\", \"rule\": \"currency\", \"candidates\": [180, 220, 300]}",
             ),
             (
-                "70P P60 50yuan 40元 RMB30 ¥20 ¥20",
+                "70P P60 50yuan 40元 RMB30 ¥20 ¥20 ¥19.50",
                 r#"{"amount": 20, "token": "¥20", "rule": "currency", "candidates": [20, 30, 40, 50, 60, 70]}"#,
             ),
             (
-                "P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20",
+                "P10 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20",
                 r#"{"amount": 10, "token": "P10", "rule": "shorthand", "candidates": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}"#,
             ),
         ] {
@@ -433,6 +423,8 @@ mod tests {
             ("¥5 ¥180", 180),
             ("¥8.8 ¥180", 180),
             ("¥100000 then ¥180", 180),
+            ("¥0000000000000000000000000012.50", 13),
+            ("¥4294967295.99 ¥4294967296 ¥9.50", 10),
             ("xP123 P40", 40),
             ("P12345 P31", 31),
             ("a220P 72P", 72),
