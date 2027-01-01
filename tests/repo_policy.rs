@@ -470,7 +470,7 @@ kept as a link-out directory and never fetched.
 "#;
 
 const EXPECTED_TOOLCHAIN: &str = r#"[toolchain]
-channel = "1.99.1"
+channel = "1.101.0"
 components = ["clippy", "rustfmt"]
 profile = "minimal"
 "#;
