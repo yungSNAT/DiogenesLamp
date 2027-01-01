@@ -334,7 +334,7 @@ mod tests {
 
     // What the Python parser this was ported from (55dc447^, CPython 3.15.0) gives.
     #[test]
-    fn helpers_match_the_python_parser() {
+    fn price_evidence_matches_python() {
         for (text, expected) in [
             ("xRMB120", "{}"),
             (
@@ -382,6 +382,10 @@ mod tests {
             let evidence = pyjson::dumps(&price_evidence(text).into(), pyjson::Style::Default);
             assert_eq!(evidence, expected, "{text}");
         }
+    }
+
+    #[test]
+    fn album_links_match_python() {
         for (href, expected) in [
             ("/albums/123?uid=1", Some("123")),
             ("/albums/abc/albums/45", Some("45")),
@@ -394,6 +398,10 @@ mod tests {
         ] {
             assert_eq!(album_href_id(href).as_deref(), expected, "{href}");
         }
+    }
+
+    #[test]
+    fn photo_counts_match_python() {
         for (text, expected) in [
             ("12 photos", 12),
             ("ab12cd34", 12),
