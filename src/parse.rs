@@ -16,139 +16,101 @@ use crate::schema::is_album_id;
 const PY_SPACE: &str = r"\t\n\x0b\x0c\r\x1c-\x20\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}";
 const AMOUNT: &str = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?";
 
-struct PricePattern {
-    re: Regex,
-    /// `\b` before the match.
-    word_start: bool,
-    /// `\b` after the match.
-    word_end: bool,
-    /// `(?![0-9])` after the match.
-    no_digit_after: bool,
+enum Marker {
+    Symbol,
+    CodeBefore,
+    CodeAfter,
+    LeadingP,
+    TrailingP,
 }
 
-static PRICE_PATTERNS: LazyLock<Vec<PricePattern>> = LazyLock::new(|| {
-    let p = |re: String, word_start, word_end, no_digit_after| PricePattern {
-        re: Regex::new(&re).expect("price pattern compiles"),
-        word_start,
-        word_end,
-        no_digit_after,
-    };
-    vec![
-        p(
-            format!("(?:¥|￥)[{PY_SPACE}]*({AMOUNT})"),
-            false,
-            false,
-            false,
-        ),
-        p(
-            format!("(?:[rR][mM][bB]|[yY][uU][aA][nN])[{PY_SPACE}]*({AMOUNT})"),
-            true,
-            false,
-            false,
-        ),
-        p(
-            format!("({AMOUNT})[{PY_SPACE}]*(?:元|块)"),
-            false,
-            false,
-            false,
-        ),
-        p(
-            format!("({AMOUNT})[{PY_SPACE}]*(?:[rR][mM][bB]|[yY][uU][aA][nN])"),
-            false,
-            true,
-            false,
-        ),
-        p("[pP]([0-9]{2,4})".into(), true, false, true),
-        p("([0-9]{2,4})[pP]".into(), true, true, false),
+static PRICE_PATTERNS: LazyLock<[(Marker, Regex); 6]> = LazyLock::new(|| {
+    use Marker::{CodeAfter, CodeBefore, LeadingP, Symbol, TrailingP};
+
+    let code = "(?:[rR][mM][bB]|[yY][uU][aA][nN])";
+    [
+        (Symbol, format!("(?:¥|￥)[{PY_SPACE}]*({AMOUNT})")),
+        (CodeBefore, format!("{code}[{PY_SPACE}]*({AMOUNT})")),
+        (Symbol, format!("({AMOUNT})[{PY_SPACE}]*(?:元|块)")),
+        (CodeAfter, format!("({AMOUNT})[{PY_SPACE}]*{code}")),
+        (LeadingP, "[pP]([0-9]{2,4})".into()),
+        (TrailingP, "([0-9]{2,4})[pP]".into()),
     ]
+    .map(|(marker, re)| (marker, Regex::new(&re).expect("price pattern compiles")))
 });
-
-/// `re.finditer` for one pattern, with Python's boundaries.
-fn find_all<'t>(pattern: &PricePattern, text: &'t str) -> Vec<(&'t str, &'t str)> {
-    let mut found = Vec::new();
-    let mut pos = 0;
-    while pos <= text.len() {
-        let Some(caps) = pattern.re.captures_at(text, pos) else {
-            break;
-        };
-        let whole = caps.get(0).expect("group 0");
-        let (start, end) = (whole.start(), whole.end());
-        let before = text[..start].chars().next_back();
-        let after = text[end..].chars().next();
-        // A match starting later inside this one ends at the same place, so
-        // the word character after it refuses them all.
-        let runs_on = pattern.word_end && after.is_some_and(pystr::is_word);
-        let ok = !runs_on
-            && (!pattern.word_start || !before.is_some_and(pystr::is_word))
-            && (!pattern.no_digit_after || !after.is_some_and(|c| c.is_ascii_digit()));
-        if ok {
-            found.push((whole.as_str(), caps.get(1).map_or("", |m| m.as_str())));
-        }
-        pos = if ok || runs_on {
-            end
-        } else {
-            start + text[start..].chars().next().map_or(1, char::len_utf8)
-        };
-    }
-    found
-}
 
 /// Whole yuan, rounded half up, within the catalogue range 10..=99999.
 fn cny_amount(raw: &str) -> Option<i64> {
-    let raw = raw.replace(',', "");
-    let (int_part, frac) = raw.split_once('.').unwrap_or((&raw, ""));
-    let int_part = int_part.trim_start_matches('0');
-    if int_part.len() > 6 {
-        return None;
-    }
-    let mut amount: i64 = if int_part.is_empty() {
-        0
-    } else {
-        int_part.parse().ok()?
-    };
-    if frac.bytes().next().is_some_and(|d| d >= b'5') {
-        amount += 1;
-    }
-    (10..=99999).contains(&amount).then_some(amount)
+    let (whole, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+    let yuan = whole.replace(',', "").parse::<u32>().ok()?;
+    let round_up = fraction.bytes().next().is_some_and(|d| d >= b'5');
+    let amount = i64::from(yuan) + i64::from(round_up);
+    (10..=99_999).contains(&amount).then_some(amount)
+}
+
+struct Price<'a> {
+    amount: i64,
+    token: &'a str,
+    rule: &'static str,
+}
+
+/// Pattern priority precedes position in the text. A rejected prefix cannot
+/// recur inside its amount, and a suffix inside a digit run has no word break.
+fn prices(text: &str) -> impl Iterator<Item = Price<'_>> {
+    PRICE_PATTERNS.iter().flat_map(move |(marker, re)| {
+        re.captures_iter(text).filter_map(move |caps| {
+            let token = caps.get(0)?;
+            let before = text[..token.start()].chars().next_back();
+            let after = text[token.end()..].chars().next();
+            let start = !before.is_some_and(pystr::is_word);
+            let end = !after.is_some_and(pystr::is_word);
+            let rule = match marker {
+                Marker::Symbol => Some("currency"),
+                Marker::CodeBefore => start.then_some("currency"),
+                Marker::CodeAfter => end.then_some("currency"),
+                Marker::LeadingP => {
+                    (start && !after.is_some_and(|c| c.is_ascii_digit())).then_some("shorthand")
+                }
+                Marker::TrailingP => (start && end).then_some("shorthand"),
+            }?;
+            Some(Price {
+                amount: cny_amount(&caps[1])?,
+                token: token.as_str(),
+                rule,
+            })
+        })
+    })
 }
 
 /// The matched token and rule, with competing amounts made explicit.
 pub fn price_evidence(text: &str) -> Map {
-    let mut evidence = Map::new();
-    let mut candidates: Vec<i64> = Vec::new();
-    for (index, pattern) in PRICE_PATTERNS.iter().enumerate() {
-        for (token, group) in find_all(pattern, text) {
-            let Some(amount) = cny_amount(group) else {
-                continue;
-            };
-            if evidence.is_empty() {
-                evidence.insert("amount".into(), amount.into());
-                evidence.insert("token".into(), pystr::prefix_chars(token, 100).into());
-                evidence.insert(
-                    "rule".into(),
-                    if index < 4 { "currency" } else { "shorthand" }.into(),
-                );
-            }
-            if !candidates.contains(&amount) && candidates.len() < 10 {
-                candidates.push(amount);
+    let mut prices = prices(text);
+    let Some(first) = prices.next() else {
+        return Map::new();
+    };
+    let mut candidates = vec![first.amount];
+    for price in prices {
+        if !candidates.contains(&price.amount) {
+            candidates.push(price.amount);
+            if candidates.len() == 10 {
+                break;
             }
         }
     }
-    if !evidence.is_empty() {
-        evidence.insert(
+    Map::from([
+        ("amount".into(), first.amount.into()),
+        ("token".into(), pystr::prefix_chars(first.token, 100).into()),
+        ("rule".into(), first.rule.into()),
+        (
             "candidates".into(),
             Value::Array(candidates.into_iter().map(Value::from).collect()),
-        );
-    }
-    evidence
+        ),
+    ])
 }
 
 /// Price in CNY from title or description text, or 0.
 pub fn parse_price(text: &str) -> i64 {
-    match price_evidence(text).get("amount") {
-        Some(Value::Int(n)) => *n as i64,
-        _ => 0,
-    }
+    prices(text).next().map_or(0, |price| price.amount)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -362,7 +324,7 @@ mod tests {
 
     // What the Python parser this was ported from (55dc447^, CPython 3.15.0) gives.
     #[test]
-    fn helpers_match_the_python_parser() {
+    fn price_evidence_matches_python() {
         for (text, expected) in [
             ("xRMB120", "{}"),
             (
@@ -398,10 +360,22 @@ mod tests {
                 "\u{a5}180 220\u{5143} P300",
                 "{\"amount\": 180, \"token\": \"\u{a5}180\", \"rule\": \"currency\", \"candidates\": [180, 220, 300]}",
             ),
+            (
+                "70P P60 50yuan 40元 RMB30 ¥20 ¥20 ¥19.50",
+                r#"{"amount": 20, "token": "¥20", "rule": "currency", "candidates": [20, 30, 40, 50, 60, 70]}"#,
+            ),
+            (
+                "P10 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20",
+                r#"{"amount": 10, "token": "P10", "rule": "shorthand", "candidates": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}"#,
+            ),
         ] {
             let evidence = pyjson::dumps(&price_evidence(text).into(), pyjson::Style::Default);
             assert_eq!(evidence, expected, "{text}");
         }
+    }
+
+    #[test]
+    fn album_links_match_python() {
         for (href, expected) in [
             ("/albums/123?uid=1", Some("123")),
             ("/albums/abc/albums/45", Some("45")),
@@ -414,6 +388,10 @@ mod tests {
         ] {
             assert_eq!(album_href_id(href).as_deref(), expected, "{href}");
         }
+    }
+
+    #[test]
+    fn photo_counts_match_python() {
         for (text, expected) in [
             ("12 photos", 12),
             ("ab12cd34", 12),
@@ -445,6 +423,16 @@ mod tests {
             ("¥5 ¥180", 180),
             ("¥8.8 ¥180", 180),
             ("¥100000 then ¥180", 180),
+            ("¥0000000000000000000000000012.50", 13),
+            ("¥4294967295.99 ¥4294967296 ¥9.50", 10),
+            ("xP123 P40", 40),
+            ("P12345 P31", 31),
+            ("a220P 72P", 72),
+            ("125P中 72P", 72),
+            ("aRMB50 76yuan", 76),
+            ("75yuanx 98 RMB", 98),
+            ("P58中", 58),
+            ("P70 85元 RMB40 ¥30", 30),
         ] {
             assert_eq!(parse_price(text), amount, "{text}");
         }
