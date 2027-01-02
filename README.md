@@ -18,7 +18,7 @@
 [![dependency status](https://deps.rs/repo/github/yungSNAT/DiogenesLamp/status.svg)](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)<br>
 [![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/yungSNAT/DiogenesLamp/attestations)
 [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/yungSNAT/DiogenesLamp.svg)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18513/badge)](https://www.bestpractices.dev/projects/18513)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16129/badge)](https://www.bestpractices.dev/projects/16129)
 [![OSV-Scanner](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml)
 [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search)<br>
 [![release](https://badgen.net/github/release/yungSNAT/DiogenesLamp/stable?label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/DiogenesLamp/releases/latest)
@@ -41,7 +41,7 @@
 [CodeQL](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/codeql.yml?query=branch%3Amain) ·
 [OSV](https://github.com/yungSNAT/DiogenesLamp/actions/workflows/osv-scanner.yml?query=branch%3Amain) ·
 [Scorecard](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/DiogenesLamp) ·
-[Best Practices](https://www.bestpractices.dev/projects/18513) ·
+[Best Practices](https://www.bestpractices.dev/projects/16129) ·
 [Dependencies](https://deps.rs/repo/github/yungSNAT/DiogenesLamp)
 
 </details>
